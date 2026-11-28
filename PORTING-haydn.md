@@ -90,4 +90,26 @@ Each of these was a real bug on 5.10; check the 6.1 code for the same thing.
 
 | Build | Result | Notes |
 | --- | --- | --- |
-| first CI build | to be run | base + layout + lahaina DT; DTBs build locally |
+| #4-#8 (diag) | build OK | base, layout, lahaina DT; stage-2 core pieces below |
+
+### Stage 2 done (diag, compile + DT checked, not booted yet)
+
+- Clocks GCC/CAMCC/DISPCC/GPUCC/VIDEOCC/DEBUGCC, clk-rpmh lahaina, pinctrl-lahaina.
+- Interconnect lahaina + epss-l3 on the 6.1 helpers; LLCC lahaina slices.
+- PDC (`qcom,pdc`), AOP QMP (`qcom,aoss-qmp`, `qmp_aop` kept as a mbox shim
+  for GPU, qoslat devfreq and IPA).
+- QUPv3: engines moved under their `qcom,geni-se-qup` wrappers.
+- Remoteprocs ADSP/CDSP/SLPI/MPSS (`qcom,lahaina-*-pas`, boot on probe) and
+  SPSS (`qcom,lahaina-spss-pas`, booted by spcom); GLINK edges inside them.
+- ION -> `qcom,dma-heaps` (`lahaina-dma-heaps.dtsi`).
+- Sleep stats -> one `qcom,rpmh-stats-v3` node; sys-pm-vx lahaina table.
+- cpufreq `qcom,cpufreq-epss`, `qcom,skip-enable-check` honoured.
+- PMIC/regulator/GDSC compatibles checked; enabled qpnp-power-on, PBS,
+  ADC5, ADC TM5, REFGEN.
+
+### Still open for stage 2-3
+
+- `qcom,adc-tm7` nodes -> 6.1 `qcom-spmi-adc-tm5` binding; `qcom,qpnp-revid`.
+- `qcom,cpu-isolate` under cpufreq_hw (thermal).
+- venus/evass/ipa_fws/trustedvm pil nodes: loaded by their own drivers in 6.1.
+- Boot-log diag config; AnyKernel3 packaging.
