@@ -75,11 +75,6 @@
 				regulator-name = "pm8008i-chip-en";
 			};
 		};
-
-		qcom,revid@100 {
-			compatible = "qcom,qpnp-revid";
-			reg = <0x100>;
-		};
 	};
 
 	pm8008i@9 {
@@ -181,11 +176,6 @@
 			PM8008J_EN: qcom,pm8008-chip-en {
 				regulator-name = "pm8008j-chip-en";
 			};
-		};
-
-		qcom,revid@100 {
-			compatible = "qcom,qpnp-revid";
-			reg = <0x100>;
 		};
 	};
 
@@ -316,7 +306,7 @@
 		polling-delay-passive = <0>;
 		polling-delay = <0>;
 		thermal-governor = "step_wise";
-		thermal-sensors = <&pmk8350_adc_tm PMK8350_ADC7_AMUX_THM1_100K_PU>;
+		thermal-sensors = <&pmk8350_adc_tm 7>;
 
 		trips {
 			xo_config0: active-config0 {
