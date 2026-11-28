@@ -101,7 +101,7 @@ Each of these was a real bug on 5.10; check the 6.1 code for the same thing.
 - QUPv3: engines moved under their `qcom,geni-se-qup` wrappers.
 - Remoteprocs ADSP/CDSP/SLPI/MPSS (`qcom,lahaina-*-pas`, boot on probe) and
   SPSS (`qcom,lahaina-spss-pas`, booted by spcom); GLINK edges inside them.
-- ION -> `qcom,dma-heaps` (`lahaina-dma-heaps.dtsi`).
+- ION from haydn 5.10 (the DMA-BUF heaps conversion was reverted: the vendor uses libion).
 - Sleep stats -> one `qcom,rpmh-stats-v3` node; sys-pm-vx lahaina table.
 - cpufreq `qcom,cpufreq-epss`, `qcom,skip-enable-check` honoured.
 - PMIC/regulator/GDSC compatibles checked; enabled qpnp-power-on, PBS,
@@ -115,15 +115,15 @@ Every section of the 5.10 `PORTING-haydn.md` (diag) checked against 6.1.
 | 5.10 item | 6.1 state |
 | --- | --- |
 | RPMh `FAST_PATH_TCS` in tcs-config | DT has it; 6.1 also needs the drv@N/channel@0 layout: converted |
-| IOMMU `qcom,iommu-dma` node, `qcom,handoff-smrs` for splash | DT; **SMMU DT vs 6.1 arm-smmu still to review** (kgsl `qcom,adreno-smmu`, TBU layout) |
+| IOMMU `qcom,iommu-dma` node, `qcom,handoff-smrs` for splash | DT. SMMU reviewed against 6.1 arm-smmu: TBUs needed `qcom,iova-width` (added); old-style TBUs, actlr, handoff, power votes and client props parse as on 5.10. kgsl_smmu stays without `qcom,adreno-smmu` as on 5.10 (revisit if the 6.1 KGSL is used) |
 | QUPv3 interconnect paths | converted to the 6.1 child layout |
 | cnss `qcom,wlan`; first-stage modules.load failures are fatal | DT; check every first-stage module probes |
 | GLINK smem start | 6.1 remoteproc subdevs start the edges |
 | PIL/SSR, cdsp-loader/sensors_ssc 5.4 versions | 6.1 remoteprocs; cdsp/adsp loaders get `qcom,rproc-handle`; no 6.1 `boot_slpi` (SLPI boots on probe) |
 | SPSS generic IRQ during resume | `qcom_spss.c` IRQ handling to check before power stage |
-| **ION: lahaina gralloc/qseecom/keymaster use libion** | **open: 6.1 has no ION; DMA heaps alone are not enough for this vendor. Port the 5.10 msm ION heaps** |
-| qseecom ION SHM bridge, mem-buf exclusive owner | with ION port |
-| DMA_ATTR bit 15 clash | with ION port |
+| ION: lahaina gralloc/qseecom/keymaster use libion | ported from haydn 5.10 (core built in, heaps as modules; iosys_map vmap, named shrinker, ghd_rm_get_vmid, hyp_assign_phys back); DT back on `qcom,msm-ion` |
+| qseecom ION SHM bridge, mem-buf exclusive owner | ported; securemsm-kernel builds native qseecom for lahaina (not the smcinvoke compat stub). qseecom.c compiles; the modules/ tree is not in CI yet |
+| DMA_ATTR bit 15 clash | fix carried in msm_ion_dma_buf.c (6.1 defines LLC_NWA as 0, kept for the 5.10 techpacks) |
 | qseecom regions | DT |
 | dwc3-msm-ops kretprobe, xhci-plat sysdev, ucsi GET_PDOS, connector node, role switch | USB stage (connector/role DT present) |
 | Focaltech DRM notifier | touch stage |
