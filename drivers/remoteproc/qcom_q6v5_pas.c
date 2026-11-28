@@ -3146,6 +3146,65 @@ static const struct adsp_data volcano_wpss_resource = {
 	.ssctl_id = 0x19,
 };
 
+/*
+ * lahaina (SM8350) in the msm-5.10 layout: regulator levels from
+ * reg-names instead of rpmhpd power domains, AOP load_state through
+ * qcom,qmp. Values from the msm-5.10 pil-tz nodes; minidumps are elf32.
+ * Nothing in the haydn vendor boots these through sysfs, so they boot
+ * on probe like msm-5.10 subsystem_get did.
+ */
+static const struct adsp_data lahaina_adsp_resource = {
+	.crash_reason_smem = 423,
+	.firmware_name = "adsp.mdt",
+	.pas_id = 1,
+	.minidump_id = 5,
+	.has_aggre2_clk = false,
+	.auto_boot = true,
+	.ssr_name = "lpass",
+	.sysmon_name = "adsp",
+	.qmp_name = "adsp",
+	.ssctl_id = 0x14,
+};
+
+static const struct adsp_data lahaina_cdsp_resource = {
+	.crash_reason_smem = 601,
+	.firmware_name = "cdsp.mdt",
+	.pas_id = 18,
+	.minidump_id = 7,
+	.has_aggre2_clk = false,
+	.auto_boot = true,
+	.ssr_name = "cdsp",
+	.sysmon_name = "cdsp",
+	.qmp_name = "cdsp",
+	.ssctl_id = 0x17,
+};
+
+static const struct adsp_data lahaina_slpi_resource = {
+	.crash_reason_smem = 424,
+	.firmware_name = "slpi.mdt",
+	.pas_id = 12,
+	.has_aggre2_clk = false,
+	.auto_boot = true,
+	.ssr_name = "dsps",
+	.sysmon_name = "slpi",
+	.qmp_name = "slpi",
+	.ssctl_id = 0x16,
+};
+
+static const struct adsp_data lahaina_mpss_resource = {
+	.crash_reason_smem = 421,
+	.firmware_name = "modem.mdt",
+	.pas_id = 4,
+	.free_after_auth_reset = true,
+	.minidump_id = 3,
+	.has_aggre2_clk = false,
+	.auto_boot = true,
+	.ssr_name = "mpss",
+	.sysmon_name = "modem",
+	.qmp_name = "modem",
+	.ssctl_id = 0x12,
+};
+
 static const struct of_device_id adsp_of_match[] = {
 	{ .compatible = "qcom,msm8226-adsp-pil", .data = &adsp_resource_init},
 	{ .compatible = "qcom,msm8974-adsp-pil", .data = &adsp_resource_init},
@@ -3183,6 +3242,10 @@ static const struct of_device_id adsp_of_match[] = {
 	{ .compatible = "qcom,sm8350-cdsp-pas", .data = &sm8350_cdsp_resource},
 	{ .compatible = "qcom,sm8350-slpi-pas", .data = &sm8350_slpi_resource},
 	{ .compatible = "qcom,sm8350-mpss-pas", .data = &mpss_resource_init},
+	{ .compatible = "qcom,lahaina-adsp-pas", .data = &lahaina_adsp_resource},
+	{ .compatible = "qcom,lahaina-cdsp-pas", .data = &lahaina_cdsp_resource},
+	{ .compatible = "qcom,lahaina-slpi-pas", .data = &lahaina_slpi_resource},
+	{ .compatible = "qcom,lahaina-modem-pas", .data = &lahaina_mpss_resource},
 	{ .compatible = "qcom,waipio-adsp-pas", .data = &waipio_adsp_resource},
 	{ .compatible = "qcom,waipio-cdsp-pas", .data = &waipio_cdsp_resource},
 	{ .compatible = "qcom,waipio-slpi-pas", .data = &waipio_slpi_resource},
