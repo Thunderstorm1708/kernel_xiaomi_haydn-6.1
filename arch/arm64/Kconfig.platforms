@@ -252,6 +252,14 @@ config ARCH_QTI_VM
 	  require VM support or if you are unsure,
 	  say 'N' here.
 
+config ARCH_LAHAINA
+	bool "Enable support for Qualcomm Technologies, Inc. LAHAINA"
+	depends on ARCH_QCOM
+	help
+	  This enables support for the Qualcomm Technologies, Inc.'s
+	  LAHAINA (SM8350) chipset. If you do not wish to build a kernel
+	  that runs on this chipset or if you are unsure, say 'N' here.
+
 config ARCH_PINEAPPLE
 	bool "Enable support for Qualcomm Technologies, Inc. Pineapple"
 	depends on ARCH_QCOM
