@@ -5661,7 +5661,7 @@
 #include "lahaina-regulators.dtsi"
 #include "lahaina-pinctrl.dtsi"
 #include "lahaina-smp2p.dtsi"
-#include "lahaina-dma-heaps.dtsi"
+#include "lahaina-ion.dtsi"
 #include "msm-arm-smmu-lahaina.dtsi"
 #include "lahaina-usb.dtsi"
 #include "lahaina-coresight.dtsi"
