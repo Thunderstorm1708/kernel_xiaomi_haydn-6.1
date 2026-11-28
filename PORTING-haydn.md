@@ -107,6 +107,42 @@ Each of these was a real bug on 5.10; check the 6.1 code for the same thing.
 - PMIC/regulator/GDSC compatibles checked; enabled qpnp-power-on, PBS,
   ADC5, ADC TM5, REFGEN.
 
+### Full 5.10 bring-up file cross-check
+
+Every section of the 5.10 `PORTING-haydn.md` (diag) checked against 6.1.
+"DT" = the fix is in the haydn DT that 6.1 inherited from 5.10.
+
+| 5.10 item | 6.1 state |
+| --- | --- |
+| RPMh `FAST_PATH_TCS` in tcs-config | DT has it; 6.1 also needs the drv@N/channel@0 layout: converted |
+| IOMMU `qcom,iommu-dma` node, `qcom,handoff-smrs` for splash | DT; **SMMU DT vs 6.1 arm-smmu still to review** (kgsl `qcom,adreno-smmu`, TBU layout) |
+| QUPv3 interconnect paths | converted to the 6.1 child layout |
+| cnss `qcom,wlan`; first-stage modules.load failures are fatal | DT; check every first-stage module probes |
+| GLINK smem start | 6.1 remoteproc subdevs start the edges |
+| PIL/SSR, cdsp-loader/sensors_ssc 5.4 versions | 6.1 remoteprocs; cdsp/adsp loaders get `qcom,rproc-handle`; no 6.1 `boot_slpi` (SLPI boots on probe) |
+| SPSS generic IRQ during resume | `qcom_spss.c` IRQ handling to check before power stage |
+| **ION: lahaina gralloc/qseecom/keymaster use libion** | **open: 6.1 has no ION; DMA heaps alone are not enough for this vendor. Port the 5.10 msm ION heaps** |
+| qseecom ION SHM bridge, mem-buf exclusive owner | with ION port |
+| DMA_ATTR bit 15 clash | with ION port |
+| qseecom regions | DT |
+| dwc3-msm-ops kretprobe, xhci-plat sysdev, ucsi GET_PDOS, connector node, role switch | USB stage (connector/role DT present) |
+| Focaltech DRM notifier | touch stage |
+| Display: vblank hooks, splash no-map, fill_modes, one-to-one map, TE IRQ, GEM free | display stage |
+| GPU: zap-shader region, kgsl list copy, cache range op, kgsl_smmu non-coherent | DT (zap, delete dma-coherent); code at GPU stage |
+| Diag fbcon resume cost, `pm_vt_switch` with CONFIG_ANDROID | diag config / power stage |
+| Bluetooth: wrap2 s4 clock table + VDD, TIOCPM numbers, console off | clocks copied from 5.10 (table fix in); serial ioctls at radio stage |
+| Audio QGKI soc-pcm/hostless/routing stubs, us_prox, pcm_native | audio stage (5.10 techpack) |
+| fastrpc slpi sensors PDR | DT |
+| Camera regulator voltage votes, ICP path index, CVP | camera stage |
+| devfreq memlat/compute/bw_hwmon, memlat hotplug returns 0 | power stage |
+| Power key debounce | DT |
+| thermal_pm_notify synchronous reads | power stage |
+| walt_suspend ktime | power stage |
+| libperfmgr/schedutil nodes | power stage |
+| GIC resend, PDC wake, TLMM latched IRQ | power stage (see table above) |
+| PDC, TSENS, HWKM v1 for FBE | PDC done; tsens and HWKM v1 to port (FBE needs HWKM) |
+| ramoops, warm reset, logdump x2, bootlog | DT ramoops; bootlog with the diag config |
+
 ### Still open for stage 2-3
 
 - `qcom,adc-tm7` nodes -> 6.1 `qcom-spmi-adc-tm5` binding; `qcom,qpnp-revid`.
