@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * lahaina DMA-BUF heaps for 6.1: the msm-5.10 ION heaps (lahaina-ion.dtsi)
+ * mapped onto the qcom_dma_heaps types. qcom,system, qcom,secure-pixel and
+ * qcom,secure-non-pixel (the old MSM_SYSTEM and SYSTEM_SECURE heaps) are
+ * created by the driver itself and need no node.
+ */
+#include <dt-bindings/arm/msm/qcom_dma_heap_dt_constants.h>
+
+&soc {
+	qcom,dma-heaps {
+		compatible = "qcom,dma-heaps";
+
+		/* ION_ADSP_HEAP_ID, DMA */
+		qcom,adsp {
+			qcom,dma-heap-name = "qcom,adsp";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			memory-region = <&sdsp_mem>;
+		};
+
+		/* ION_SECURE_CARVEOUT_HEAP_ID, cdsp */
+		qcom,secure_cdsp {
+			qcom,dma-heap-name = "qcom,secure-cdsp";
+			qcom,dma-heap-type = <HEAP_TYPE_SECURE_CARVEOUT>;
+			memory-region = <&cdsp_secure_heap>;
+			qcom,token = <0x20000000>;
+		};
+
+		/* ION_SPSS_HEAP_ID, HYP_CMA */
+		qcom,sp_hlos {
+			qcom,dma-heap-name = "qcom,sp-hlos";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			memory-region = <&sp_mem>;
+		};
+
+		/* ION_USER_CONTIG_HEAP_ID, DMA */
+		qcom,user_contig {
+			qcom,dma-heap-name = "qcom,user-contig";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			memory-region = <&user_contig_mem>;
+		};
+
+		/* ION_QSECOM_HEAP_ID, DMA */
+		qcom,qseecom {
+			qcom,dma-heap-name = "qcom,qseecom";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			memory-region = <&qseecom_mem>;
+		};
+
+		/* ION_QSECOM_TA_HEAP_ID, DMA */
+		qcom,qseecom_ta {
+			qcom,dma-heap-name = "qcom,qseecom-ta";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			memory-region = <&qseecom_ta_mem>;
+		};
+
+		/* ION_SECURE_DISPLAY_HEAP_ID, HYP_CMA */
+		qcom,display {
+			qcom,dma-heap-name = "qcom,display";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			qcom,max-align = <9>;
+			memory-region = <&secure_display_memory>;
+		};
+
+		/* ION_AUDIO_ML_HEAP_ID, DMA */
+		qcom,audio_ml {
+			qcom,dma-heap-name = "qcom,audio-ml";
+			qcom,dma-heap-type = <HEAP_TYPE_CMA>;
+			memory-region = <&audio_cma_mem>;
+		};
+	};
+};
