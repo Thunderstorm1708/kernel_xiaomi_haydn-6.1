@@ -140,7 +140,7 @@ Every section of the 5.10 `PORTING-haydn.md` (diag) checked against 6.1.
 | walt_suspend ktime | power stage |
 | libperfmgr/schedutil nodes | power stage |
 | GIC resend, PDC wake, TLMM latched IRQ | power stage (see table above) |
-| PDC, TSENS, HWKM v1 for FBE | PDC done; tsens and HWKM v1 to port (FBE needs HWKM) |
+| PDC, TSENS, HWKM v1 for FBE | done: PDC; THERMAL_TSENS_LEGACY and QTI_HW_KEY_MANAGER_V1 on (both drivers already in this tree); 5.10 invalidate-key-before-init fix to check |
 | ramoops, warm reset, logdump x2, bootlog | DT ramoops; bootlog with the diag config |
 
 ### Still open for stage 2-3
