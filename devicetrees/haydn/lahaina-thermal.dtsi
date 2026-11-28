@@ -74,49 +74,56 @@
 	};
 };
 
-&cpufreq_hw {
-	qcom,cpu-isolation {
-		compatible = "qcom,cpu-isolate";
-		cpu0_isolate: cpu0-isolate {
-			qcom,cpu = <&CPU0>;
+/* msm-5.10 cpufreq-hw populated these as its children; 6.1 does not, so they sit at the root as on kalama. */
+/ {
+	/*
+	 * msm-5.10 qcom,cpu-isolate has no 6.1 driver; the 6.1 equivalent is
+	 * qcom,thermal-pause. Labels kept so the cooling maps stay as they were.
+	 */
+	qcom,cpu-pause {
+		compatible = "qcom,thermal-pause";
+
+		cpu0_isolate: cpu0-pause {
+			qcom,cpus = <&CPU0>;
 			#cooling-cells = <2>;
 		};
 
-		cpu1_isolate: cpu1-isolate {
-			qcom,cpu = <&CPU1>;
+		cpu1_isolate: cpu1-pause {
+			qcom,cpus = <&CPU1>;
 			#cooling-cells = <2>;
 		};
 
-		cpu2_isolate: cpu2-isolate {
-			qcom,cpu = <&CPU2>;
+		cpu2_isolate: cpu2-pause {
+			qcom,cpus = <&CPU2>;
 			#cooling-cells = <2>;
 		};
 
-		cpu3_isolate: cpu3-isolate {
-			qcom,cpu = <&CPU3>;
+		cpu3_isolate: cpu3-pause {
+			qcom,cpus = <&CPU3>;
 			#cooling-cells = <2>;
 		};
 
-		cpu4_isolate: cpu4-isolate {
-			qcom,cpu = <&CPU4>;
+		cpu4_isolate: cpu4-pause {
+			qcom,cpus = <&CPU4>;
 			#cooling-cells = <2>;
 		};
 
-		cpu5_isolate: cpu5-isolate {
-			qcom,cpu = <&CPU5>;
+		cpu5_isolate: cpu5-pause {
+			qcom,cpus = <&CPU5>;
 			#cooling-cells = <2>;
 		};
 
-		cpu6_isolate: cpu6-isolate {
-			qcom,cpu = <&CPU6>;
+		cpu6_isolate: cpu6-pause {
+			qcom,cpus = <&CPU6>;
 			#cooling-cells = <2>;
 		};
 
-		cpu7_isolate: cpu7-isolate {
-			qcom,cpu = <&CPU7>;
+		cpu7_isolate: cpu7-pause {
+			qcom,cpus = <&CPU7>;
 			#cooling-cells = <2>;
 		};
 	};
+
 
 	qcom,cpu-hotplug {
 		compatible = "qcom,cpu-hotplug";
