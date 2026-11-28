@@ -1,0 +1,91 @@
+name: Build haydn 6.1 kernel
+
+on:
+  push:
+    branches: [ haydn-6.1, haydn-6.1-diag ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      ARCH: arm64
+      LLVM: 1
+      LLVM_IAS: 1
+      KCONFIGS: gki_defconfig vendor/lahaina_GKI.config
+      CCACHE_DIR: /home/runner/.cache/ccache
+      CCACHE_MAXSIZE: 8G
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: time_macros,file_macro,locale
+      CCACHE_NOHASHDIR: "true"
+      KBUILD_BUILD_USER: Thunderstorm1708
+      KBUILD_BUILD_HOST: github
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18 llvm-18 flex bison bc libssl-dev libelf-dev \
+            dwarves cpio device-tree-compiler python3 kmod zip ccache
+          for t in clang ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump llvm-readelf llvm-strip; do
+            sudo ln -sf /usr/bin/$t-18 /usr/local/bin/$t
+          done
+          clang --version
+
+      - name: Restore compiler cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.cache/ccache
+          key: ccache61-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ccache61-${{ github.ref_name }}-
+            ccache61-
+
+      - name: Configure
+        run: |
+          ccache -z
+          make O=out CC="ccache clang" HOSTCC="ccache clang" $KCONFIGS
+
+      - name: Build Image, modules and dtbs
+        run: |
+          set -o pipefail
+          make O=out CC="ccache clang" HOSTCC="ccache clang" -j$(nproc --all) Image modules dtbs 2>&1 | tee build.log
+
+      - name: Compiler cache stats
+        if: always()
+        run: ccache -s
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: /home/runner/.cache/ccache
+          key: ccache61-${{ github.ref_name }}-${{ github.sha }}
+
+      # Bring-up stage 1: no AnyKernel3 zip yet (nothing lahaina-specific
+      # boots before the lahaina clock/pinctrl/interconnect drivers are in).
+      - name: Package
+        if: always()
+        run: |
+          mkdir -p dist
+          cp out/arch/arm64/boot/Image dist/ 2>/dev/null || true
+          D=out/arch/arm64/boot/dts/vendor/haydn
+          cat $D/lahaina.dtb $D/lahaina-v2.dtb $D/lahaina-v2.1.dtb > dist/dtb 2>/dev/null || true
+          cp $D/haydn-sm8350-overlay.dtbo dist/ 2>/dev/null || true
+          cp out/.config dist/config
+          grep -E "error:|Error [0-9]" build.log | head -300 > dist/errors.txt || true
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: haydn-6.1-${{ github.run_number }}
+          path: dist/
