@@ -2341,13 +2341,6 @@
 		};
 	};
 
-	clock_aop: qcom,aopclk {
-		compatible = "qcom,aop-qmp-clk";
-		#clock-cells = <1>;
-		mboxes = <&qmp_aop 0>;
-		mbox-names = "qdss_clk";
-	};
-
 	clock_gcc: qcom,gcc@100000 {
 		compatible = "qcom,lahaina-gcc", "syscon";
 		reg = <0x100000 0x1f0000>;
@@ -3258,22 +3251,31 @@
 		hwlocks = <&tcsr_mutex 3>;
 	};
 
-	qmp_aop: qcom,qmp-aop@c300000 {
-		compatible = "qcom,qmp-mbox";
-		mboxes = <&ipcc_mproc IPCC_CLIENT_AOP
-			  IPCC_MPROC_SIGNAL_GLINK_QMP>;
-		mbox-names = "aop_qmp";
+	/*
+	 * 6.1: the AOSS QMP driver owns the AOP message RAM and provides the
+	 * QDSS clock (msm-5.10 had qcom,qmp-mbox here plus qcom,aop-qmp-clk).
+	 * #clock-cells stays 1 so the existing <&clock_aop QDSS_CLK> users
+	 * still parse; of_clk_hw_simple_get ignores the argument.
+	 */
+	aoss_qmp: clock_aop: power-controller@c300000 {
+		compatible = "qcom,sm8350-aoss-qmp", "qcom,aoss-qmp";
+		reg = <0xc300000 0x400>;
 		interrupt-parent = <&ipcc_mproc>;
 		interrupts = <IPCC_CLIENT_AOP
 			      IPCC_MPROC_SIGNAL_GLINK_QMP
 			      IRQ_TYPE_EDGE_RISING>;
-		reg = <0xc300000 0x400>;
-		reg-names = "msgram";
+		mboxes = <&ipcc_mproc IPCC_CLIENT_AOP
+			  IPCC_MPROC_SIGNAL_GLINK_QMP>;
 
+		#power-domain-cells = <1>;
+		#clock-cells = <1>;
+	};
+
+	/* mailbox shim on top of aoss_qmp for the qmp-mbox clients */
+	qmp_aop: qcom,qmp-aop {
+		compatible = "qcom,qmp-mbox";
+		qcom,qmp = <&aoss_qmp>;
 		label = "aop";
-		qcom,early-boot;
-		priority = <0>;
-		mbox-desc-offset = <0x0>;
 		#mbox-cells = <1>;
 	};
 
