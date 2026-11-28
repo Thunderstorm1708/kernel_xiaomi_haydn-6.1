@@ -777,8 +777,12 @@ static int qcom_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
 
 	base = data->base;
 
-	/* HW should be in enabled state to proceed */
-	if (!(readl_relaxed(base + data->soc_data->reg_enable) & 0x1)) {
+	/*
+	 * HW should be in enabled state to proceed. The msm-5.4/5.10 lahaina
+	 * DT skips this check with qcom,skip-enable-check; keep honouring it.
+	 */
+	if (!of_property_read_bool(dev->of_node, "qcom,skip-enable-check") &&
+	    !(readl_relaxed(base + data->soc_data->reg_enable) & 0x1)) {
 		dev_err(dev, "Domain-%d cpufreq hardware not enabled\n", index);
 		ret = -ENODEV;
 		goto error;
