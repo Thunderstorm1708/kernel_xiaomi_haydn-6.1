@@ -8,6 +8,7 @@
 
 #include <linux/highmem.h>
 #include <linux/mem-buf-exporter.h>
+#include <linux/msm_ion.h>
 #include <linux/gunyah/gh_mem_notifier.h>
 #include <linux/debugfs.h>
 #include "mem-buf-dev.h"
@@ -826,8 +827,18 @@ bool mem_buf_dma_buf_exclusive_owner(struct dma_buf *dmabuf)
 		MEM_BUF_WRAPPER_FLAG_ACCEPT;
 
 	vmperm = to_mem_buf_vmperm(dmabuf);
-	if (WARN_ON(IS_ERR(vmperm)))
-		return false;
+	if (IS_ERR(vmperm)) {
+		/*
+		 * Not a mem-buf buffer: lahaina userspace allocates from the
+		 * msm-5.4 ION heaps. Such a buffer is owned by HLOS alone
+		 * unless ION marked it secure.
+		 */
+		unsigned long ion_flags = 0;
+
+		if (dma_buf_get_flags(dmabuf, &ion_flags))
+			return true;
+		return !(ion_flags & ION_FLAG_SECURE);
+	}
 
 	mutex_lock(&vmperm->lock);
 	ret = !(vmperm->flags & flags);
