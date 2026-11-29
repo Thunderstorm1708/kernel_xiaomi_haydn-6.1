@@ -76,3 +76,4 @@ obj-$(CONFIG_CCI_UTIL)          += dpin_cci_util.o
 obj-$(CONFIG_LONTIUM_LT7911UXC) += lontium-lt7911uxc.o
 obj-y				+= haydn_bringup/
 obj-$(CONFIG_MI_HARDWARE_ID)	+= hwid.o
+obj-$(CONFIG_MI_DISP_NOTIFIER)	+= mi_disp_notifier.o

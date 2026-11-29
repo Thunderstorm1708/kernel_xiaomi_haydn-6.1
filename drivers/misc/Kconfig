@@ -614,6 +614,15 @@ config MI_HARDWARE_ID
 	help
 	  This adds support for mi hwid.
 
+config MI_DISP_NOTIFIER
+	bool "Xiaomi display power event notifier"
+	help
+	  Blocking notifier chain (mi_disp_register_client) on which the
+	  msm_drm display driver posts the panel power and fps events
+	  that the Xiaomi touch, fingerprint, charger and thermal drivers
+	  listen to. Built in so these drivers do not depend on the
+	  out-of-tree msm_drm module.
+
 source "drivers/misc/haydn_bringup/Kconfig"
 
 endmenu
