@@ -56,8 +56,9 @@ static int _sde_hw_rc_program_enable_bits(
 	}
 
 	flags = rc_mask_cfg->flags;
-	mask_w = rc_mask_cfg->width;
-	mask_h = rc_mask_cfg->height;
+	/* haydn: 5.4 rc_mask_cfg has no width/height (no RC on lahaina) */
+	mask_w = 0;
+	mask_h = 0;
 	r1_valid = ((flags & SDE_HW_RC_DISABLE_R1) != SDE_HW_RC_DISABLE_R1);
 	r2_valid = ((flags & SDE_HW_RC_DISABLE_R2) != SDE_HW_RC_DISABLE_R2);
 	pu_in_r1 = (param_r == RC_PARAM_R1 || param_r == RC_PARAM_R1R2);
@@ -212,8 +213,9 @@ static int sde_hw_rc_check_mask_cfg(
 	cfg_param_06 = rc_mask_cfg->cfg_param_06;
 	cfg_param_07 = rc_mask_cfg->cfg_param_07;
 	cfg_param_08 = rc_mask_cfg->cfg_param_08;
-	mask_width = rc_mask_cfg->width;
-	mask_height = rc_mask_cfg->height;
+	/* haydn: 5.4 rc_mask_cfg has no width/height (no RC on lahaina) */
+	mask_width = 0;
+	mask_height = 0;
 	r1_enable = ((flags & SDE_HW_RC_DISABLE_R1) != SDE_HW_RC_DISABLE_R1);
 	r2_enable = ((flags & SDE_HW_RC_DISABLE_R2) != SDE_HW_RC_DISABLE_R2);
 
@@ -557,8 +559,9 @@ int sde_hw_rc_setup_mask(struct sde_hw_dspp *hw_dspp, void *cfg)
 	rc_mask_cfg = hw_cfg->payload;
 	last_roi_list = hw_dspp->rc_state.last_roi_list;
 
-	mask_w = rc_mask_cfg->width;
-	mask_h = rc_mask_cfg->height;
+	/* haydn: 5.4 rc_mask_cfg has no width/height (no RC on lahaina) */
+	mask_w = 0;
+	mask_h = 0;
 	panel_w =  hw_cfg->panel_width;
 	panel_h = hw_cfg->panel_height;
 
