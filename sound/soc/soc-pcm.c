@@ -13,6 +13,8 @@
 #include <linux/kernel.h>
 #include <linux/init.h>
 #include <linux/delay.h>
+#include <linux/of_device.h>
+#include <linux/dma-mapping.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/pm_runtime.h>
 #include <linux/slab.h>
@@ -73,6 +75,31 @@ static inline const char *soc_cpu_dai_name(struct snd_soc_pcm_runtime *rtd)
 {
 	return (rtd)->dai_link->num_cpus == 1 ? asoc_rtd_to_cpu(rtd, 0)->name : "multicpu";
 }
+#ifdef CONFIG_AUDIO_QGKI
+/* ASoC no host IO hardware (msm-5.4: hostless QDSP6 links) */
+static const struct snd_pcm_hardware no_host_hardware = {
+	.info			= SNDRV_PCM_INFO_MMAP |
+				  SNDRV_PCM_INFO_MMAP_VALID |
+				  SNDRV_PCM_INFO_INTERLEAVED |
+				  SNDRV_PCM_INFO_PAUSE |
+				  SNDRV_PCM_INFO_RESUME,
+	.formats		= SNDRV_PCM_FMTBIT_S16_LE |
+				  SNDRV_PCM_FMTBIT_S24_LE |
+				  SNDRV_PCM_FMTBIT_S24_3LE |
+				  SNDRV_PCM_FMTBIT_S32_LE,
+	.period_bytes_min	= PAGE_SIZE >> 2,
+	.period_bytes_max	= PAGE_SIZE >> 1,
+	.periods_min		= 2,
+	.periods_max		= 4,
+	.buffer_bytes_max	= PAGE_SIZE * 4,
+	.fifo_size		= 0,
+};
+#define soc_pcm_no_host(rtd) \
+	((rtd)->dai_link->no_host_mode == SND_SOC_DAI_LINK_NO_HOST)
+#else
+#define soc_pcm_no_host(rtd) false
+#endif
+
 static inline const char *soc_codec_dai_name(struct snd_soc_pcm_runtime *rtd)
 {
 	return (rtd)->dai_link->num_codecs == 1 ? asoc_rtd_to_codec(rtd, 0)->name : "multicodec";
@@ -336,6 +363,14 @@ bool snd_soc_runtime_ignore_pmdown_time(struct snd_soc_pcm_runtime *rtd)
 int snd_soc_set_runtime_hwparams(struct snd_pcm_substream *substream,
 	const struct snd_pcm_hardware *hw)
 {
+	/*
+	 * msm-5.4 behaviour: soc_new_pcm() applies no_host_hardware to the
+	 * hostless (no_host_mode) PCMs right after creating them, when no
+	 * stream is open and runtime is still NULL.
+	 */
+	if (!substream->runtime)
+		return 0;
+
 	substream->runtime->hw = *hw;
 
 	return 0;
@@ -811,6 +846,11 @@ static int __soc_pcm_open(struct snd_soc_pcm_runtime *rtd,
 			goto err;
 	}
 
+#ifdef CONFIG_AUDIO_QGKI
+	if (soc_pcm_no_host(rtd))
+		snd_soc_set_runtime_hwparams(substream, &no_host_hardware);
+#endif
+
 	/* Dynamic PCM DAI links compat checks use dynamic capabilities */
 	if (rtd->dai_link->dynamic || rtd->dai_link->no_pcm)
 		goto dynamic;
@@ -972,7 +1012,16 @@ static int soc_pcm_hw_clean(struct snd_soc_pcm_runtime *rtd,
 static int __soc_pcm_hw_free(struct snd_soc_pcm_runtime *rtd,
 			     struct snd_pcm_substream *substream)
 {
-	return soc_pcm_hw_clean(rtd, substream, 0);
+	int ret = soc_pcm_hw_clean(rtd, substream, 0);
+
+#ifdef CONFIG_AUDIO_QGKI
+	/* hostless IO page from __soc_pcm_hw_params() (msm-5.4) */
+	if (soc_pcm_no_host(rtd) && substream->runtime &&
+	    substream->runtime->dma_area)
+		snd_pcm_lib_free_pages(substream);
+#endif
+
+	return ret;
 }
 
 /* hw_free PCM ops for non-DPCM streams */
@@ -1005,6 +1054,16 @@ static int __soc_pcm_hw_params(struct snd_soc_pcm_runtime *rtd,
 	ret = soc_pcm_params_symmetry(substream, params);
 	if (ret)
 		goto out;
+
+#ifdef CONFIG_AUDIO_QGKI
+	/* hostless links: apply the back end fixup here (msm-5.4) */
+	if (soc_pcm_no_host(rtd) && rtd->dai_link->be_hw_params_fixup) {
+		ret = rtd->dai_link->be_hw_params_fixup(rtd, params);
+		if (ret < 0)
+			dev_err(rtd->card->dev, "ASoC: fixup failed for %s\n",
+				rtd->dai_link->name);
+	}
+#endif
 
 	ret = snd_soc_link_hw_params(substream, params);
 	if (ret < 0)
@@ -1071,6 +1130,20 @@ static int __soc_pcm_hw_params(struct snd_soc_pcm_runtime *rtd,
 	}
 
 	ret = snd_soc_pcm_component_hw_params(substream, params);
+
+#ifdef CONFIG_AUDIO_QGKI
+	/* malloc a page for hostless IO (msm-5.4) */
+	if (ret >= 0 && soc_pcm_no_host(rtd)) {
+		substream->dma_buffer.dev.type = SNDRV_DMA_TYPE_DEV;
+		substream->dma_buffer.dev.dev = rtd->dev;
+		substream->dma_buffer.dev.dev->coherent_dma_mask =
+					DMA_BIT_MASK(sizeof(dma_addr_t) * 8);
+		substream->dma_buffer.private_data = NULL;
+
+		of_dma_configure(substream->dma_buffer.dev.dev, NULL, true);
+		ret = snd_pcm_lib_malloc_pages(substream, PAGE_SIZE);
+	}
+#endif
 out:
 	if (ret < 0)
 		soc_pcm_hw_clean(rtd, substream, 1);
@@ -2759,6 +2832,17 @@ static int soc_get_playback_capture(struct snd_soc_pcm_runtime *rtd,
 		return -EINVAL;
 	}
 
+#ifdef CONFIG_AUDIO_QGKI
+	/*
+	 * msm-5.4 behaviour: the QDSP6 back ends declare their directions in
+	 * the dai_link (dpcm_playback/capture) and some CPU DAIs (MI2S with
+	 * no lines) advertise no channels, so trust the link flags.
+	 */
+	if (rtd->dai_link->dynamic || rtd->dai_link->no_pcm) {
+		*playback = rtd->dai_link->dpcm_playback;
+		*capture = rtd->dai_link->dpcm_capture;
+	} else
+#endif
 	if (rtd->dai_link->dynamic || rtd->dai_link->no_pcm) {
 		int stream;
 
@@ -2940,17 +3024,22 @@ int soc_new_pcm(struct snd_soc_pcm_runtime *rtd, int num)
 	for_each_rtd_components(rtd, i, component) {
 		const struct snd_soc_component_driver *drv = component->driver;
 
-		if (drv->ioctl)
+		/* drv->ops: msm-5.4 style snd_pcm_ops (lahaina audio techpack) */
+		if (drv->ioctl || (drv->ops && drv->ops->ioctl))
 			rtd->ops.ioctl		= snd_soc_pcm_component_ioctl;
+#ifdef CONFIG_AUDIO_QGKI
+		if (drv->ops && drv->ops->compat_ioctl)
+			rtd->ops.compat_ioctl	= snd_soc_pcm_component_compat_ioctl;
+#endif
 		if (drv->sync_stop)
 			rtd->ops.sync_stop	= snd_soc_pcm_component_sync_stop;
-		if (drv->copy_user)
+		if (drv->copy_user || (drv->ops && drv->ops->copy_user))
 			rtd->ops.copy_user	= snd_soc_pcm_component_copy_user;
-		if (drv->page)
+		if (drv->page || (drv->ops && drv->ops->page))
 			rtd->ops.page		= snd_soc_pcm_component_page;
-		if (drv->mmap)
+		if (drv->mmap || (drv->ops && drv->ops->mmap))
 			rtd->ops.mmap		= snd_soc_pcm_component_mmap;
-		if (drv->ack)
+		if (drv->ack || (drv->ops && drv->ops->ack))
 			rtd->ops.ack            = snd_soc_pcm_component_ack;
 	}
 
@@ -2963,6 +3052,26 @@ int soc_new_pcm(struct snd_soc_pcm_runtime *rtd, int num)
 	ret = snd_soc_pcm_component_new(rtd);
 	if (ret < 0)
 		return ret;
+
+#ifdef CONFIG_AUDIO_QGKI
+	/* setup any hostless PCMs - i.e. no host IO is performed */
+	if (rtd->dai_link->no_host_mode) {
+		struct snd_pcm_str *pstr;
+
+		if (pcm->streams[SNDRV_PCM_STREAM_PLAYBACK].substream) {
+			pstr = &pcm->streams[SNDRV_PCM_STREAM_PLAYBACK];
+			pstr->substream->hw_no_buffer = 1;
+			snd_soc_set_runtime_hwparams(pstr->substream,
+						     &no_host_hardware);
+		}
+		if (pcm->streams[SNDRV_PCM_STREAM_CAPTURE].substream) {
+			pstr = &pcm->streams[SNDRV_PCM_STREAM_CAPTURE];
+			pstr->substream->hw_no_buffer = 1;
+			snd_soc_set_runtime_hwparams(pstr->substream,
+						     &no_host_hardware);
+		}
+	}
+#endif
 out:
 	dev_dbg(rtd->card->dev, "%s <-> %s mapping ok\n",
 		soc_codec_dai_name(rtd), soc_cpu_dai_name(rtd));
