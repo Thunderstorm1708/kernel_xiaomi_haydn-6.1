@@ -774,6 +774,13 @@ static int _sde_kms_release_shared_buffer(unsigned long mem_addr,
 	pfn_start = mem_addr >> PAGE_SHIFT;
 	pfn_end = (mem_addr + splash_buffer_size) >> PAGE_SHIFT;
 
+	/*
+	 * haydn: a no-map carve-out has no linear map and no struct pages
+	 * in the buddy; never hand it to the page allocator
+	 */
+	if (!pfn_valid(PFN_DOWN(mem_addr)))
+		return 0;
+
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0))
 	memblock_free((unsigned int*)mem_addr, splash_buffer_size);
 #else
