@@ -23,6 +23,7 @@
 #include <linux/reboot.h>
 #include <linux/delay.h>
 #include <linux/kexec.h>
+#include <linux/haydn_bootlog.h>
 #include <linux/panic_notifier.h>
 #include <linux/sched.h>
 #include <linux/sysrq.h>
@@ -345,6 +346,9 @@ void panic(const char *fmt, ...)
 	 * running on them.
 	 */
 	kgdb_panic(buf);
+
+	/* haydn bring-up: let another CPU write the panic to logdump first */
+	haydn_bootlog_panic_wait();
 
 	/*
 	 * If we have crashed and we have a crash kernel loaded let it handle
