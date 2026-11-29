@@ -12,6 +12,11 @@ else
 endif
 endif
 
+ifeq ($(CONFIG_ARCH_LAHAINA), y)
+	include $(DISPLAY_ROOT)/config/gki_lahainadisp.conf
+	LINUX_INC +=	-include $(DISPLAY_ROOT)/config/gki_lahainadispconf.h
+endif
+
 ifeq ($(CONFIG_ARCH_NEO), y)
 	include $(DISPLAY_ROOT)/config/gki_neodisp.conf
 	LINUX_INC +=	-include $(DISPLAY_ROOT)/config/gki_neodispconf.h
