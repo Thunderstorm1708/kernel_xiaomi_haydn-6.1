@@ -122,4 +122,10 @@ config CNSS2_DEBUG
 	  features, enabling kernel panic for certain cases to aid the
 	  debugging, and enabling any other debug mechanisms.
 
+# haydn: msm-5.10 CNSS platform drivers (QCA6490 over PCIe), from haydn 5.10
+source "drivers/net/wireless/cnss2/Kconfig"
+source "drivers/net/wireless/cnss_utils/Kconfig"
+source "drivers/net/wireless/cnss_genl/Kconfig"
+source "drivers/net/wireless/cnss_prealloc/Kconfig"
+
 endif # WLAN
