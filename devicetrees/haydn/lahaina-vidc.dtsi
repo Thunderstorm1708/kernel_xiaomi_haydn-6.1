@@ -35,6 +35,11 @@
 
 		/* Video Firmware ELF image name */
 		vidc,firmware-name = "vpu20_4v";
+		/*
+		 * 6.1: the driver loads the firmware itself (no msm-5.4 PIL,
+		 * qcom,venus below), into the venus PIL carve-out
+		 */
+		memory-region = <&pil_video_mem>;
 
 		/* Bus Interconnects */
 		interconnect-names = "venus-cnoc", "venus-ddr", "venus-llcc";

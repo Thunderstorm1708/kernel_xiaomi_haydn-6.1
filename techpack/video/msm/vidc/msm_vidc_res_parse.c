@@ -4,7 +4,7 @@
  */
 
 #include <linux/iommu.h>
-#include <linux/dma-iommu.h>
+#include <linux/version.h>
 #include <linux/of.h>
 #include <linux/sort.h>
 #include "msm_vidc_debug.h"
@@ -1011,7 +1011,10 @@ static int msm_vidc_setup_context_bank(struct msm_vidc_platform_resources *res,
 	  * When memory is fragmented, below configuration increases the
 	  * possibility to get a mapping for buffer in the configured CB.
 	  */
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 16, 0))
+	/* 6.1: gone, the qcom fastmap IOVA allocator is used instead */
 	iommu_dma_enable_best_fit_algo(cb->dev);
+#endif
 
 	 /*
 	 * configure device segment size and segment boundary to ensure

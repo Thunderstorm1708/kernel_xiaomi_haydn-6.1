@@ -4472,8 +4472,13 @@
 	};
 
 
+	/*
+	 * msm-5.4 PIL node, kept for reference: there is no qcom,pil-tz-generic
+	 * driver on 6.1, msm-vidc loads vpu20_4v itself (pas id 9)
+	 */
 	qcom,venus@aab0000 {
 		compatible = "qcom,pil-tz-generic";
+		status = "disabled";
 		reg = <0xaab0000 0x2000>;
 
 		vdd-supply = <&video_cc_mvs0c_gdsc>;

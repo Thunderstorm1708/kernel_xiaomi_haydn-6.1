@@ -3,6 +3,7 @@
  * Copyright (c) 2017-2021, The Linux Foundation. All rights reserved.
  */
 
+#include <soc/qcom/of_common.h>
 #include <linux/module.h>
 #include <linux/of_platform.h>
 #include <linux/io.h>
