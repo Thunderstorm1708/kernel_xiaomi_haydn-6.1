@@ -292,6 +292,8 @@ int snd_soc_component_open(struct snd_soc_component *component,
 
 	if (component->driver->open)
 		ret = component->driver->open(component, substream);
+	else if (component->driver->ops && component->driver->ops->open)
+		ret = component->driver->ops->open(substream);
 
 	/* mark substream if succeeded */
 	if (ret == 0)
@@ -311,6 +313,8 @@ int snd_soc_component_close(struct snd_soc_component *component,
 
 	if (component->driver->close)
 		ret = component->driver->close(component, substream);
+	else if (component->driver->ops && component->driver->ops->close)
+		ret = component->driver->ops->close(substream);
 
 	/* remove marked substream */
 	soc_component_mark_pop(component, substream, open);
@@ -429,14 +433,86 @@ EXPORT_SYMBOL_GPL(snd_soc_component_exit_regmap);
 
 #endif
 
+/*
+ * msm-5.4 compat: components that only provide the old snd_compr_ops
+ * (component_driver->compr_ops, lahaina APR audio techpack) are driven
+ * through this snd_compress_ops shim.
+ */
+#define LEGACY(c) ((c)->driver->compr_ops)
+static int legacy_compr_open(struct snd_soc_component *c, struct snd_compr_stream *s)
+{ return LEGACY(c)->open ? LEGACY(c)->open(s) : 0; }
+static int legacy_compr_free(struct snd_soc_component *c, struct snd_compr_stream *s)
+{ return LEGACY(c)->free ? LEGACY(c)->free(s) : 0; }
+static int legacy_compr_set_params(struct snd_soc_component *c, struct snd_compr_stream *s,
+				   struct snd_compr_params *p)
+{ return LEGACY(c)->set_params ? LEGACY(c)->set_params(s, p) : 0; }
+static int legacy_compr_get_params(struct snd_soc_component *c, struct snd_compr_stream *s,
+				   struct snd_codec *p)
+{ return LEGACY(c)->get_params ? LEGACY(c)->get_params(s, p) : 0; }
+static int legacy_compr_set_metadata(struct snd_soc_component *c, struct snd_compr_stream *s,
+				     struct snd_compr_metadata *m)
+{ return LEGACY(c)->set_metadata ? LEGACY(c)->set_metadata(s, m) : 0; }
+static int legacy_compr_get_metadata(struct snd_soc_component *c, struct snd_compr_stream *s,
+				     struct snd_compr_metadata *m)
+{ return LEGACY(c)->get_metadata ? LEGACY(c)->get_metadata(s, m) : 0; }
+static int legacy_compr_trigger(struct snd_soc_component *c, struct snd_compr_stream *s, int cmd)
+{ return LEGACY(c)->trigger ? LEGACY(c)->trigger(s, cmd) : 0; }
+static int legacy_compr_pointer(struct snd_soc_component *c, struct snd_compr_stream *s,
+				struct snd_compr_tstamp *t)
+{ return LEGACY(c)->pointer ? LEGACY(c)->pointer(s, t) : 0; }
+static int legacy_compr_copy(struct snd_soc_component *c, struct snd_compr_stream *s,
+			     char __user *buf, size_t count)
+{ return LEGACY(c)->copy ? LEGACY(c)->copy(s, buf, count) : -EINVAL; }
+static int legacy_compr_mmap(struct snd_soc_component *c, struct snd_compr_stream *s,
+			     struct vm_area_struct *vma)
+{ return LEGACY(c)->mmap ? LEGACY(c)->mmap(s, vma) : -EINVAL; }
+static int legacy_compr_ack(struct snd_soc_component *c, struct snd_compr_stream *s, size_t bytes)
+{ return LEGACY(c)->ack ? LEGACY(c)->ack(s, bytes) : 0; }
+static int legacy_compr_get_caps(struct snd_soc_component *c, struct snd_compr_stream *s,
+				 struct snd_compr_caps *caps)
+{ return LEGACY(c)->get_caps ? LEGACY(c)->get_caps(s, caps) : 0; }
+static int legacy_compr_get_codec_caps(struct snd_soc_component *c, struct snd_compr_stream *s,
+				       struct snd_compr_codec_caps *caps)
+{ return LEGACY(c)->get_codec_caps ? LEGACY(c)->get_codec_caps(s, caps) : 0; }
+
+static const struct snd_compress_ops legacy_compr_shim = {
+	.open		= legacy_compr_open,
+	.free		= legacy_compr_free,
+	.set_params	= legacy_compr_set_params,
+	.get_params	= legacy_compr_get_params,
+	.set_metadata	= legacy_compr_set_metadata,
+	.get_metadata	= legacy_compr_get_metadata,
+	.trigger	= legacy_compr_trigger,
+	.pointer	= legacy_compr_pointer,
+	.copy		= legacy_compr_copy,
+	.mmap		= legacy_compr_mmap,
+	.ack		= legacy_compr_ack,
+	.get_caps	= legacy_compr_get_caps,
+	.get_codec_caps	= legacy_compr_get_codec_caps,
+};
+
+/* the component's compress ops: 6.1 style, or the msm-5.4 shim */
+const struct snd_compress_ops *
+snd_soc_component_compress_ops(struct snd_soc_component *component)
+{
+	if (component->driver->compress_ops)
+		return component->driver->compress_ops;
+	return component->driver->compr_ops ? &legacy_compr_shim : NULL;
+}
+EXPORT_SYMBOL_GPL(snd_soc_component_compress_ops);
+
+/* does the component implement compress op @op (6.1 or msm-5.4 style)? */
+#define soc_compr_has(c, op)						\
+	((c)->driver->compress_ops ? !!(c)->driver->compress_ops->op :	\
+	 ((c)->driver->compr_ops && (c)->driver->compr_ops->op))
+
 int snd_soc_component_compr_open(struct snd_soc_component *component,
 				 struct snd_compr_stream *cstream)
 {
 	int ret = 0;
 
-	if (component->driver->compress_ops &&
-	    component->driver->compress_ops->open)
-		ret = component->driver->compress_ops->open(component, cstream);
+	if (soc_compr_has(component, open))
+		ret = snd_soc_component_compress_ops(component)->open(component, cstream);
 
 	/* mark substream if succeeded */
 	if (ret == 0)
@@ -453,9 +529,8 @@ void snd_soc_component_compr_free(struct snd_soc_component *component,
 	if (rollback && !soc_component_mark_match(component, cstream, compr_open))
 		return;
 
-	if (component->driver->compress_ops &&
-	    component->driver->compress_ops->free)
-		component->driver->compress_ops->free(component, cstream);
+	if (soc_compr_has(component, free))
+		snd_soc_component_compress_ops(component)->free(component, cstream);
 
 	/* remove marked substream */
 	soc_component_mark_pop(component, cstream, compr_open);
@@ -469,9 +544,8 @@ int snd_soc_component_compr_trigger(struct snd_compr_stream *cstream, int cmd)
 	int i, ret;
 
 	for_each_rtd_components(rtd, i, component) {
-		if (component->driver->compress_ops &&
-		    component->driver->compress_ops->trigger) {
-			ret = component->driver->compress_ops->trigger(
+		if (soc_compr_has(component, trigger)) {
+			ret = snd_soc_component_compress_ops(component)->trigger(
 				component, cstream, cmd);
 			if (ret < 0)
 				return soc_component_ret(component, ret);
@@ -490,9 +564,8 @@ int snd_soc_component_compr_set_params(struct snd_compr_stream *cstream,
 	int i, ret;
 
 	for_each_rtd_components(rtd, i, component) {
-		if (component->driver->compress_ops &&
-		    component->driver->compress_ops->set_params) {
-			ret = component->driver->compress_ops->set_params(
+		if (soc_compr_has(component, set_params)) {
+			ret = snd_soc_component_compress_ops(component)->set_params(
 				component, cstream, params);
 			if (ret < 0)
 				return soc_component_ret(component, ret);
@@ -511,9 +584,8 @@ int snd_soc_component_compr_get_params(struct snd_compr_stream *cstream,
 	int i, ret;
 
 	for_each_rtd_components(rtd, i, component) {
-		if (component->driver->compress_ops &&
-		    component->driver->compress_ops->get_params) {
-			ret = component->driver->compress_ops->get_params(
+		if (soc_compr_has(component, get_params)) {
+			ret = snd_soc_component_compress_ops(component)->get_params(
 				component, cstream, params);
 			return soc_component_ret(component, ret);
 		}
@@ -533,9 +605,8 @@ int snd_soc_component_compr_get_caps(struct snd_compr_stream *cstream,
 	snd_soc_dpcm_mutex_lock(rtd);
 
 	for_each_rtd_components(rtd, i, component) {
-		if (component->driver->compress_ops &&
-		    component->driver->compress_ops->get_caps) {
-			ret = component->driver->compress_ops->get_caps(
+		if (soc_compr_has(component, get_caps)) {
+			ret = snd_soc_component_compress_ops(component)->get_caps(
 				component, cstream, caps);
 			break;
 		}
@@ -557,9 +628,8 @@ int snd_soc_component_compr_get_codec_caps(struct snd_compr_stream *cstream,
 	snd_soc_dpcm_mutex_lock(rtd);
 
 	for_each_rtd_components(rtd, i, component) {
-		if (component->driver->compress_ops &&
-		    component->driver->compress_ops->get_codec_caps) {
-			ret = component->driver->compress_ops->get_codec_caps(
+		if (soc_compr_has(component, get_codec_caps)) {
+			ret = snd_soc_component_compress_ops(component)->get_codec_caps(
 				component, cstream, codec);
 			break;
 		}
@@ -578,9 +648,8 @@ int snd_soc_component_compr_ack(struct snd_compr_stream *cstream, size_t bytes)
 	int i, ret;
 
 	for_each_rtd_components(rtd, i, component) {
-		if (component->driver->compress_ops &&
-		    component->driver->compress_ops->ack) {
-			ret = component->driver->compress_ops->ack(
+		if (soc_compr_has(component, ack)) {
+			ret = snd_soc_component_compress_ops(component)->ack(
 				component, cstream, bytes);
 			if (ret < 0)
 				return soc_component_ret(component, ret);
@@ -599,9 +668,8 @@ int snd_soc_component_compr_pointer(struct snd_compr_stream *cstream,
 	int i, ret;
 
 	for_each_rtd_components(rtd, i, component) {
-		if (component->driver->compress_ops &&
-		    component->driver->compress_ops->pointer) {
-			ret = component->driver->compress_ops->pointer(
+		if (soc_compr_has(component, pointer)) {
+			ret = snd_soc_component_compress_ops(component)->pointer(
 				component, cstream, tstamp);
 			return soc_component_ret(component, ret);
 		}
@@ -621,9 +689,8 @@ int snd_soc_component_compr_copy(struct snd_compr_stream *cstream,
 	snd_soc_dpcm_mutex_lock(rtd);
 
 	for_each_rtd_components(rtd, i, component) {
-		if (component->driver->compress_ops &&
-		    component->driver->compress_ops->copy) {
-			ret = component->driver->compress_ops->copy(
+		if (soc_compr_has(component, copy)) {
+			ret = snd_soc_component_compress_ops(component)->copy(
 				component, cstream, buf, count);
 			break;
 		}
@@ -643,9 +710,8 @@ int snd_soc_component_compr_set_metadata(struct snd_compr_stream *cstream,
 	int i, ret;
 
 	for_each_rtd_components(rtd, i, component) {
-		if (component->driver->compress_ops &&
-		    component->driver->compress_ops->set_metadata) {
-			ret = component->driver->compress_ops->set_metadata(
+		if (soc_compr_has(component, set_metadata)) {
+			ret = snd_soc_component_compress_ops(component)->set_metadata(
 				component, cstream, metadata);
 			if (ret < 0)
 				return soc_component_ret(component, ret);
@@ -664,9 +730,8 @@ int snd_soc_component_compr_get_metadata(struct snd_compr_stream *cstream,
 	int i, ret;
 
 	for_each_rtd_components(rtd, i, component) {
-		if (component->driver->compress_ops &&
-		    component->driver->compress_ops->get_metadata) {
-			ret = component->driver->compress_ops->get_metadata(
+		if (soc_compr_has(component, get_metadata)) {
+			ret = snd_soc_component_compress_ops(component)->get_metadata(
 				component, cstream, metadata);
 			return soc_component_ret(component, ret);
 		}
@@ -928,6 +993,9 @@ int snd_soc_pcm_component_pointer(struct snd_pcm_substream *substream)
 	for_each_rtd_components(rtd, i, component)
 		if (component->driver->pointer)
 			return component->driver->pointer(component, substream);
+		else if (component->driver->ops &&
+			 component->driver->ops->pointer)
+			return component->driver->ops->pointer(substream);
 
 	return 0;
 }
@@ -962,6 +1030,19 @@ void snd_soc_pcm_component_delay(struct snd_pcm_substream *substream,
 	 * just the maximum of all Components.
 	 */
 	for_each_rtd_components(rtd, i, component) {
+#ifdef CONFIG_AUDIO_QGKI
+		/*
+		 * msm-5.4: a platform delay_blk callback (blocking query of the
+		 * DSP path delay) replaces the per-component delays
+		 */
+		if (component->driver->delay_blk) {
+			delay = component->driver->delay_blk(substream,
+					asoc_rtd_to_cpu(rtd, 0));
+			if (delay > 0)
+				*cpu_delay = max(*cpu_delay, delay);
+			continue;
+		}
+#endif
 		if (!component->driver->delay)
 			continue;
 
@@ -988,9 +1069,34 @@ int snd_soc_pcm_component_ioctl(struct snd_pcm_substream *substream,
 				component,
 				component->driver->ioctl(component,
 							 substream, cmd, arg));
+		else if (component->driver->ops &&
+			 component->driver->ops->ioctl)
+			return soc_component_ret(component,
+				component->driver->ops->ioctl(substream,
+							      cmd, arg));
 
 	return snd_pcm_lib_ioctl(substream, cmd, arg);
 }
+
+#ifdef CONFIG_AUDIO_QGKI
+/* msm-5.4 style snd_pcm_ops compat_ioctl ('U'/'C' private ioctls) */
+int snd_soc_pcm_component_compat_ioctl(struct snd_pcm_substream *substream,
+				       unsigned int cmd, void __user *arg)
+{
+	struct snd_soc_pcm_runtime *rtd = asoc_substream_to_rtd(substream);
+	struct snd_soc_component *component;
+	int i;
+
+	for_each_rtd_components(rtd, i, component)
+		if (component->driver->ops &&
+		    component->driver->ops->compat_ioctl)
+			return soc_component_ret(component,
+				component->driver->ops->compat_ioctl(substream,
+								     cmd, arg));
+
+	return -ENOIOCTLCMD;
+}
+#endif
 
 int snd_soc_pcm_component_sync_stop(struct snd_pcm_substream *substream)
 {
@@ -1026,6 +1132,11 @@ int snd_soc_pcm_component_copy_user(struct snd_pcm_substream *substream,
 				component->driver->copy_user(
 					component, substream, channel,
 					pos, buf, bytes));
+		else if (component->driver->ops &&
+			 component->driver->ops->copy_user)
+			return soc_component_ret(component,
+				component->driver->ops->copy_user(substream,
+					channel, pos, buf, bytes));
 
 	return -EINVAL;
 }
@@ -1043,6 +1154,11 @@ struct page *snd_soc_pcm_component_page(struct snd_pcm_substream *substream,
 		if (component->driver->page) {
 			page = component->driver->page(component,
 						       substream, offset);
+			if (page)
+				return page;
+		} else if (component->driver->ops &&
+			   component->driver->ops->page) {
+			page = component->driver->ops->page(substream, offset);
 			if (page)
 				return page;
 		}
@@ -1065,6 +1181,10 @@ int snd_soc_pcm_component_mmap(struct snd_pcm_substream *substream,
 				component,
 				component->driver->mmap(component,
 							substream, vma));
+		else if (component->driver->ops &&
+			 component->driver->ops->mmap)
+			return soc_component_ret(component,
+				component->driver->ops->mmap(substream, vma));
 
 	return -EINVAL;
 }
@@ -1078,6 +1198,10 @@ int snd_soc_pcm_component_new(struct snd_soc_pcm_runtime *rtd)
 	for_each_rtd_components(rtd, i, component) {
 		if (component->driver->pcm_construct) {
 			ret = component->driver->pcm_construct(component, rtd);
+			if (ret < 0)
+				return soc_component_ret(component, ret);
+		} else if (component->driver->pcm_new) {
+			ret = component->driver->pcm_new(rtd);
 			if (ret < 0)
 				return soc_component_ret(component, ret);
 		}
@@ -1097,6 +1221,8 @@ void snd_soc_pcm_component_free(struct snd_soc_pcm_runtime *rtd)
 	for_each_rtd_components(rtd, i, component)
 		if (component->driver->pcm_destruct)
 			component->driver->pcm_destruct(component, rtd->pcm);
+		else if (component->driver->pcm_free)
+			component->driver->pcm_free(rtd->pcm);
 }
 
 int snd_soc_pcm_component_prepare(struct snd_pcm_substream *substream)
@@ -1108,6 +1234,11 @@ int snd_soc_pcm_component_prepare(struct snd_pcm_substream *substream)
 	for_each_rtd_components(rtd, i, component) {
 		if (component->driver->prepare) {
 			ret = component->driver->prepare(component, substream);
+			if (ret < 0)
+				return soc_component_ret(component, ret);
+		} else if (component->driver->ops &&
+			   component->driver->ops->prepare) {
+			ret = component->driver->ops->prepare(substream);
 			if (ret < 0)
 				return soc_component_ret(component, ret);
 		}
@@ -1127,6 +1258,13 @@ int snd_soc_pcm_component_hw_params(struct snd_pcm_substream *substream,
 		if (component->driver->hw_params) {
 			ret = component->driver->hw_params(component,
 							   substream, params);
+			if (ret < 0)
+				return soc_component_ret(component, ret);
+		} else if (component->driver->ops &&
+			   component->driver->ops->hw_params) {
+			/* msm-5.4 style snd_pcm_ops */
+			ret = component->driver->ops->hw_params(substream,
+								params);
 			if (ret < 0)
 				return soc_component_ret(component, ret);
 		}
@@ -1152,6 +1290,11 @@ void snd_soc_pcm_component_hw_free(struct snd_pcm_substream *substream,
 			ret = component->driver->hw_free(component, substream);
 			if (ret < 0)
 				soc_component_ret(component, ret);
+		} else if (component->driver->ops &&
+			   component->driver->ops->hw_free) {
+			ret = component->driver->ops->hw_free(substream);
+			if (ret < 0)
+				soc_component_ret(component, ret);
 		}
 
 		/* remove marked substream */
@@ -1167,6 +1310,9 @@ static int soc_component_trigger(struct snd_soc_component *component,
 
 	if (component->driver->trigger)
 		ret = component->driver->trigger(component, substream, cmd);
+	else if (component->driver->ops && component->driver->ops->trigger)
+		/* msm-5.4 style snd_pcm_ops */
+		ret = component->driver->ops->trigger(substream, cmd);
 
 	return soc_component_ret(component, ret);
 }
@@ -1253,6 +1399,8 @@ int snd_soc_pcm_component_ack(struct snd_pcm_substream *substream)
 	for_each_rtd_components(rtd, i, component)
 		if (component->driver->ack)
 			return component->driver->ack(component, substream);
+		else if (component->driver->ops && component->driver->ops->ack)
+			return component->driver->ops->ack(substream);
 
 	return 0;
 }

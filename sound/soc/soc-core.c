@@ -853,9 +853,9 @@ static int soc_dai_link_sanity_check(struct snd_soc_card *card,
 		 * component list.
 		 */
 		if (!soc_find_component(codec)) {
-			dev_dbg(card->dev,
+			dev_info(card->dev,
 				"ASoC: codec component %s not found for link %s\n",
-				codec->name, link->name);
+				codec->name ?: codec->of_node->full_name, link->name);
 			return -EPROBE_DEFER;
 		}
 	}
@@ -878,9 +878,9 @@ static int soc_dai_link_sanity_check(struct snd_soc_card *card,
 		 * component list.
 		 */
 		if (!soc_find_component(platform)) {
-			dev_dbg(card->dev,
+			dev_info(card->dev,
 				"ASoC: platform component %s not found for link %s\n",
-				platform->name, link->name);
+				platform->name ?: platform->of_node->full_name, link->name);
 			return -EPROBE_DEFER;
 		}
 	}
@@ -904,9 +904,9 @@ static int soc_dai_link_sanity_check(struct snd_soc_card *card,
 		 */
 		if ((cpu->of_node || cpu->name) &&
 		    !soc_find_component(cpu)) {
-			dev_dbg(card->dev,
+			dev_info(card->dev,
 				"ASoC: cpu component %s not found for link %s\n",
-				cpu->name, link->name);
+				cpu->name ?: cpu->of_node->full_name, link->name);
 			return -EPROBE_DEFER;
 		}
 
@@ -2715,6 +2715,20 @@ void snd_soc_unregister_component(struct device *dev)
 	mutex_unlock(&client_mutex);
 }
 EXPORT_SYMBOL_GPL(snd_soc_unregister_component);
+
+#ifdef CONFIG_AUDIO_QGKI
+/**
+ * snd_soc_card_change_online_state - Mark if soc card is online/offline
+ *
+ * @soc_card: soc_card to mark
+ */
+void snd_soc_card_change_online_state(struct snd_soc_card *soc_card, int online)
+{
+	if (soc_card && soc_card->snd_card)
+		snd_card_change_online_state(soc_card->snd_card, online);
+}
+EXPORT_SYMBOL(snd_soc_card_change_online_state);
+#endif
 
 /* Retrieve a card's name from device tree */
 int snd_soc_of_parse_card_name(struct snd_soc_card *card,
