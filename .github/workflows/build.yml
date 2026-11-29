@@ -106,12 +106,12 @@ jobs:
           # normal boot: every module, in kernel build order (deps come first anyway)
           while read -r m; do b=$(basename "$m"); [ -f "$V/$b" ] && echo "$b"; done < out/modules.order | awk '!s[$0]++' > "$V"/modules.load
           for k in "$V"/*.ko; do b=$(basename $k); grep -qx "$b" "$V"/modules.load || echo "$b" >> "$V"/modules.load; done
-          # recovery: haydn BOOT_KERNEL_MODULES. The 6.1 tree has none of the
-          # haydn device/techpack modules yet (display, touch, audio, charger),
-          # so recovery gets the same full set and has no display or touch.
+          # recovery: the full set too; check that the haydn
+          # BOOT_KERNEL_MODULES are there (q6_pdr_dlkm is not built on 6.1:
+          # the audio notifier uses the remoteproc SSR notifier only)
           cp "$V"/modules.load "$V"/modules.load.recovery
           for b in adsp_loader_dlkm.ko apr_dlkm.ko focaltech_touch.ko hwid.ko mmhardware_sysfs_dlkm.ko \
-                   msm_drm.ko q6_notifier_dlkm.ko q6_pdr_dlkm.ko qti_battery_charger_main.ko \
+                   msm_drm.ko q6_notifier_dlkm.ko qti_battery_charger_main.ko \
                    snd_event_dlkm.ko xiaomi_touch.ko; do
             [ -f "$V/$b" ] || echo "::warning::first stage module $b not built yet"
           done
