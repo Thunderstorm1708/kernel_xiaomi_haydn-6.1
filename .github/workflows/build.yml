@@ -13,7 +13,7 @@ jobs:
       ARCH: arm64
       LLVM: 1
       LLVM_IAS: 1
-      KCONFIGS: gki_defconfig vendor/lahaina_GKI.config vendor/haydn_diag.config
+      KCONFIGS: gki_defconfig vendor/lahaina_GKI.config vendor/haydn_GKI.config vendor/haydn_diag.config
       CCACHE_DIR: /home/runner/.cache/ccache
       CCACHE_MAXSIZE: 8G
       CCACHE_COMPILERCHECK: content
