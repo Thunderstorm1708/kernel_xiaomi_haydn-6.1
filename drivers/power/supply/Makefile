@@ -110,7 +110,10 @@ obj-$(CONFIG_RN5T618_POWER)	+= rn5t618_power.o
 obj-$(CONFIG_BATTERY_ACER_A500)	+= acer_a500_battery.o
 obj-$(CONFIG_BATTERY_SURFACE)	+= surface_battery.o
 obj-$(CONFIG_CHARGER_SURFACE)	+= surface_charger.o
-obj-$(CONFIG_QTI_BATTERY_CHARGER)	+= qti_battery_charger.o
+# haydn: the Xiaomi charger (from haydn 5.10) as qti_battery_charger_main.ko,
+# the module name the haydn vendor_boot and recovery load
+obj-$(CONFIG_QTI_BATTERY_CHARGER)	+= qti_battery_charger_main.o
+qti_battery_charger_main-y += qti_battery_charger.o qti_battery_charger_xiaomi.o
 obj-$(CONFIG_QTI_TYPEC_CLASS)		+= qti_typec_class.o
 obj-$(CONFIG_BATTERY_UG3105)	+= ug3105_battery.o
 obj-$(CONFIG_QCOM_POWER_SUPPLY)	+= qcom/
