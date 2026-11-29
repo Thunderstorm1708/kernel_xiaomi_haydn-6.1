@@ -97,6 +97,8 @@ struct qcom_ssr_subsystem {
 	struct srcu_notifier_head notifier_list;
 	struct srcu_notifier_head early_notifier_list;
 	struct list_head list;
+	/* haydn: last SSR event sent, -1 before the first one */
+	int last_event;
 };
 
 static struct kobject *sysfs_kobject;
@@ -616,6 +618,7 @@ struct qcom_ssr_subsystem *qcom_ssr_get_subsys(const char *name)
 		goto out;
 	}
 	info->name = kstrdup_const(name, GFP_KERNEL);
+	info->last_event = -1;
 	srcu_init_notifier_head(&info->notifier_list);
 	srcu_init_notifier_head(&info->early_notifier_list);
 
@@ -734,9 +737,32 @@ static inline void notify_ssr_clients(struct qcom_rproc_ssr *ssr, struct qcom_ss
 
 	timeout = jiffies + msecs_to_jiffies(SSR_NOTIF_TIMEOUT);
 	mod_timer(&ssr->timer, timeout);
+	WRITE_ONCE(ssr->info->last_event, ssr->notification);
 	srcu_notifier_call_chain(&ssr->info->notifier_list, ssr->notification, data);
 	del_timer_sync(&ssr->timer);
 }
+
+/**
+ * qcom_ssr_last_event() - last SSR event of a subsystem (haydn)
+ * @name:	Subsystem's SSR name
+ *
+ * For clients that register after the remoteproc was already booted
+ * (auto_boot), e.g. the msm-5.4 audio notifier: QCOM_SSR_AFTER_POWERUP
+ * means it is running.
+ *
+ * Return: the last enum qcom_ssr_notify_type sent, -1 if none yet, or a
+ * negative errno.
+ */
+int qcom_ssr_last_event(const char *name)
+{
+	struct qcom_ssr_subsystem *info = qcom_ssr_get_subsys(name);
+
+	if (IS_ERR(info))
+		return PTR_ERR(info);
+
+	return READ_ONCE(info->last_event);
+}
+EXPORT_SYMBOL_GPL(qcom_ssr_last_event);
 
 static int ssr_notify_prepare(struct rproc_subdev *subdev)
 {

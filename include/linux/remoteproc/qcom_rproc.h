@@ -62,6 +62,7 @@ void *qcom_register_ssr_notifier(const char *name, struct notifier_block *nb);
 void *qcom_register_early_ssr_notifier(const char *name, struct notifier_block *nb);
 int qcom_unregister_early_ssr_notifier(void *notify, struct notifier_block *nb);
 int qcom_unregister_ssr_notifier(void *notify, struct notifier_block *nb);
+int qcom_ssr_last_event(const char *name);
 
 #else
 
@@ -86,6 +87,11 @@ static inline int qcom_unregister_ssr_notifier(void *notify,
 					       struct notifier_block *nb)
 {
 	return 0;
+}
+
+static inline int qcom_ssr_last_event(const char *name)
+{
+	return -ENODEV;
 }
 #endif
 
