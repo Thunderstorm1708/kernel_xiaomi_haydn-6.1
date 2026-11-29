@@ -60,6 +60,11 @@ jobs:
           set -o pipefail
           make O=out CC="ccache clang" HOSTCC="ccache clang" -j$(nproc --all) Image modules dtbs 2>&1 | tee build.log
 
+      - name: Build the out-of-tree vendor modules
+        run: |
+          set -o pipefail
+          USE_CCACHE=1 O=out scripts/haydn/ext_modules.sh build 2>&1 | tee -a build.log
+
       - name: Compiler cache stats
         if: always()
         run: ccache -s
@@ -86,6 +91,7 @@ jobs:
       - name: Vendor_boot module set
         run: |
           make O=out CC="ccache clang" HOSTCC="ccache clang" INSTALL_MOD_PATH=$PWD/mods INSTALL_MOD_STRIP=1 DEPMOD=true modules_install
+          USE_CCACHE=1 O=out scripts/haydn/ext_modules.sh install $PWD/mods
           KREL=$(cat out/include/config/kernel.release)
           V=$PWD/dist/vendor_modules F=$PWD/flat/lib/modules/0.0
           rm -rf "$V" flat; mkdir -p "$V" "$F"
