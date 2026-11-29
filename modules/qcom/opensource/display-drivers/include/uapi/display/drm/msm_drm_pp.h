@@ -182,9 +182,10 @@ struct drm_msm_sixzone {
 	__u32 sat_hold;
 	__u32 val_hold;
 	struct drm_msm_sixzone_curve curve[SIXZONE_LUT_SIZE];
-	__u32 sat_adjust_p0;
-	__u32 sat_adjust_p1;
-	__u32 curve_p2[SIXZONE_LUT_SIZE];
+	/*
+	 * haydn: no sat_adjust_p0/p1, curve_p2 (SIXZONE_SV_ENABLE): the blob
+	 * stays at the 5.4 lahaina size the vendor color libraries send
+	 */
 };
 
 #define GAMUT_3D_MODE_17 1
@@ -495,7 +496,8 @@ struct drm_msm_ad4_roi_cfg {
 #define LTM_DATA_SIZE_3 33
 #define LTM_BUFFER_SIZE 5
 #define LTM_GUARD_BYTES 255
-#define LTM_BLOCK_SIZE 4
+/* haydn: 2 as on 5.4 lahaina (drm_msm_ltm_stats_data layout) */
+#define LTM_BLOCK_SIZE 2
 
 #define LTM_STATS_SAT (1 << 1)
 #define LTM_STATS_MERGE_SAT (1 << 2)
@@ -613,8 +615,7 @@ struct drm_msm_spr_init_cfg {
 	__u16 cfg15[SPR_INIT_PARAM_SIZE_5];
 	int cfg16[SPR_INIT_PARAM_SIZE_3];
 	int cfg17[SPR_INIT_PARAM_SIZE_4];
-	__u16 cfg18_en;
-	__u8 cfg18[SPR_INIT_PARAM_SIZE_6];
+	/* haydn: no cfg18_en/cfg18, 5.4 lahaina blob size */
 };
 
 /**
@@ -693,7 +694,7 @@ struct drm_msm_dem_cfg {
 	__u32 c1_depth;
 	__u32 c2_depth;
 	__u32 src_id;
-	__u32 cfg0_param2_idx;
+	/* haydn: no cfg0_param2_idx, 5.4 lahaina blob size */
 };
 
 struct drm_msm_dem_cfg0_param2 {
@@ -729,8 +730,7 @@ struct drm_msm_rc_mask_cfg {
 	__u64 cfg_param_07;
 	__u32 cfg_param_08;
 	__u64 cfg_param_09[RC_DATA_SIZE_MAX];
-	__u32 height;
-	__u32 width;
+	/* haydn: no height/width, 5.4 lahaina blob size */
 };
 
 #define FP16_SUPPORTED

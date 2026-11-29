@@ -336,8 +336,9 @@ static int _reg_dmav1_rc_program_enable_bits(
 	}
 
 	flags = rc_mask_cfg->flags;
-	mask_w = rc_mask_cfg->width;
-	mask_h = rc_mask_cfg->height;
+	/* haydn: 5.4 rc_mask_cfg has no width/height (no RC on lahaina) */
+	mask_w = 0;
+	mask_h = 0;
 	r1_valid = ((flags & SDE_HW_RC_DISABLE_R1) != SDE_HW_RC_DISABLE_R1);
 	r2_valid = ((flags & SDE_HW_RC_DISABLE_R2) != SDE_HW_RC_DISABLE_R2);
 	pu_in_r1 = (param_r == RC_PARAM_R1 || param_r == RC_PARAM_R1R2);
@@ -1535,8 +1536,9 @@ int reg_dmav1_setup_rc_mask_configv1(struct sde_hw_dspp *ctx, void *cfg)
 	rc_mask_cfg = hw_cfg->payload;
 	last_roi_list = ctx->rc_state.last_roi_list;
 
-	mask_w = rc_mask_cfg->width;
-	mask_h = rc_mask_cfg->height;
+	/* haydn: 5.4 rc_mask_cfg has no width/height (no RC on lahaina) */
+	mask_w = 0;
+	mask_h = 0;
 	panel_w =  hw_cfg->panel_width;
 	panel_h = hw_cfg->panel_height;
 
@@ -2179,6 +2181,9 @@ void reg_dmav1_setup_dspp_sixzonev17(struct sde_hw_dspp *ctx, void *cfg)
 		DRM_ERROR("failed to kick off ret %d\n", rc);
 }
 
+/* haydn: the 5.4 sixzone blob has no sat_adjust_p0/p1 */
+static u32 sixzone_sat_adjust_zero;
+
 void reg_dmav2_setup_dspp_sixzonev2(struct sde_hw_dspp *ctx, void *cfg)
 {
 	struct sde_hw_reg_dma_ops *dma_ops;
@@ -2232,8 +2237,9 @@ void reg_dmav2_setup_dspp_sixzonev2(struct sde_hw_dspp *ctx, void *cfg)
 		*/
 		data[k++] = (u16) (sixzone->curve[j].p0 << 4);
 		data[k++] = (u16) ((sixzone->curve[j].p1 >> 16) << 4);
-		data[k++] = (u16) (sixzone->curve_p2[j] << 4);
-		data[k++] = (u16) ((sixzone->curve_p2[j] >> 16) << 4);
+		/* haydn: 5.4 sixzone blob has no curve_p2 */
+		data[k++] = 0;
+		data[k++] = 0;
 		data[k++] = (u16) (sixzone->curve[j].p1 << 4);
 	}
 
@@ -2283,7 +2289,7 @@ void reg_dmav2_setup_dspp_sixzonev2(struct sde_hw_dspp *ctx, void *cfg)
 
 	REG_DMA_SETUP_OPS(dma_write_cfg,
 		ctx->cap->sblk->sixzone.base + SIXZONE_SAT_PWL0_OFF,
-		&sixzone->sat_adjust_p0, sizeof(u32),
+		&sixzone_sat_adjust_zero, sizeof(u32),
 		REG_SINGLE_WRITE, 0, 0, 0);
 	rc = dma_ops->setup_payload(&dma_write_cfg);
 	if (rc) {
@@ -2293,7 +2299,7 @@ void reg_dmav2_setup_dspp_sixzonev2(struct sde_hw_dspp *ctx, void *cfg)
 
 	REG_DMA_SETUP_OPS(dma_write_cfg,
 		ctx->cap->sblk->sixzone.base + SIXZONE_SAT_PWL1_OFF,
-		&sixzone->sat_adjust_p1, sizeof(u32),
+		&sixzone_sat_adjust_zero, sizeof(u32),
 		REG_SINGLE_WRITE, 0, 0, 0);
 	rc = dma_ops->setup_payload(&dma_write_cfg);
 	if (rc) {
@@ -5374,43 +5380,12 @@ int reg_dmav1_setup_spr_cfg5_params(struct sde_hw_dspp *ctx,
 		struct sde_reg_dma_setup_ops_cfg *dma_write_cfg,
 		struct sde_hw_reg_dma_ops *dma_ops)
 {
-	uint32_t i, reg[1];
-	int rc = 0;
-
-	if (!payload->cfg18_en) {
-		ctx->spr_cfg_18_default = 0;
-		return rc;
-	}
-
-	reg[0] = APPLY_MASK_AND_SHIFT(payload->cfg18[0], 3, 16) |
-		 APPLY_MASK_AND_SHIFT(payload->cfg18[1], 3, 20) |
-		 APPLY_MASK_AND_SHIFT(payload->cfg18[2], 3, 24);
-
-	for (i = 0; i < 4; i++) {
-		uint32_t val = 0;
-
-		switch (payload->cfg18[3 + i]) {
-		case 0:
-			val = 0;
-			break;
-		case 2:
-			val = 1;
-			break;
-		case 4:
-			val = 2;
-			break;
-		default:
-			DRM_ERROR("Invalid payload for cfg18. Val %u\n", payload->cfg18[3 + i]);
-			break;
-		}
-
-		reg[0] |= APPLY_MASK_AND_SHIFT(val, 2, 4 * i);
-	}
-
-	SDE_REG_WRITE(&ctx->hw, ctx->cap->sblk->spr.base + 0x7C, reg[0]);
-	ctx->spr_cfg_18_default = reg[0];
-
-	return rc;
+	/*
+	 * haydn: the 5.4 lahaina drm_msm_spr_init_cfg has no cfg18_en/cfg18
+	 * (and lahaina has no SPR block), so cfg18 is never programmed
+	 */
+	ctx->spr_cfg_18_default = 0;
+	return 0;
 }
 
 void reg_dmav1_disable_spr(struct sde_hw_dspp *ctx, void *cfg)
@@ -5575,7 +5550,7 @@ int reg_dmav1_setup_spr_init_kickoff(uint32_t version, uint32_t base_off,
 		reg[0] |= APPLY_MASK_AND_SHIFT(payload->cfg11[3], 1, 14);
 
 		if (version == 2) {
-			reg[0] |= payload->cfg18_en ? (1 << 26) : 0;
+			/* haydn: no cfg18_en in the 5.4 blob */
 			reg[0] |= payload->cfg7 & 0x4 ? (1 << 15) : 0;
 		}
 	}
@@ -6247,10 +6222,8 @@ static int __reg_dmav1_setup_demurav1_cfg0(struct sde_hw_dspp *ctx,
 			goto quit;
 	}
 
-	if (!(dcfg->flags & DEMURA_SKIP_CFG0_PARAM2))
-		dcfg->cfg0_param2_idx = 0;
-
-	codebook_offset = __get_offset_idx(dcfg->cfg0_param2_idx, dcfg->c0_depth);
+	/* haydn: no cfg0_param2_idx in the 5.4 dem_cfg blob */
+	codebook_offset = __get_offset_idx(0, dcfg->c0_depth);
 
 	REG_DMA_SETUP_OPS(*dma_write_cfg, demura_base + 0x70,
 		&codebook_offset, sizeof(codebook_offset), REG_SINGLE_WRITE, 0, 0, 0);

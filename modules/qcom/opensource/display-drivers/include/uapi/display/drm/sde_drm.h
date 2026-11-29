@@ -384,17 +384,16 @@ struct sde_drm_scaler_v2 {
 	__u32 pre_downscale_x_1;
 	__u32 pre_downscale_y_0;
 	__u32 pre_downscale_y_1;
-
-	__u32 de_lpf_flags;
-	__u32 de_lpf_h;
-	__u32 de_lpf_l;
-	__u32 de_lpf_m;
-	__u32 dir45_en;
-	__u32 cor_en;
+	/*
+	 * haydn: no de_lpf_flags/de_lpf_h/l/m, dir45_en, cor_en (QSEED6):
+	 * the struct stays at the 5.4 lahaina size the vendor display HAL
+	 * passes in
+	 */
 };
 
 /* Number of dest scalers supported */
-#define SDE_MAX_DS_COUNT 4
+/* haydn: 2 as on 5.4 lahaina (sde_drm_dest_scaler_data size) */
+#define SDE_MAX_DS_COUNT 2
 
 /*
  * Destination scaler flag config
@@ -540,8 +539,10 @@ struct sde_drm_wb_cfg {
 struct sde_drm_roi_v1 {
 	__u32 num_rects;
 	struct drm_clip_rect roi[SDE_MAX_ROI_V1];
-	__u32 roi_feature_flags;
-	struct drm_clip_rect spr_roi[SDE_MAX_ROI_V1];
+	/*
+	 * haydn: no roi_feature_flags/spr_roi (SPR ROI): the struct stays
+	 * at the 5.4 lahaina size the vendor display HAL passes in
+	 */
 };
 
 /**
