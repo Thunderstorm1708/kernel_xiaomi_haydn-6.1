@@ -13,7 +13,7 @@ jobs:
       ARCH: arm64
       LLVM: 1
       LLVM_IAS: 1
-      KCONFIGS: gki_defconfig vendor/lahaina_GKI.config
+      KCONFIGS: gki_defconfig vendor/lahaina_GKI.config vendor/haydn_diag.config
       CCACHE_DIR: /home/runner/.cache/ccache
       CCACHE_MAXSIZE: 8G
       CCACHE_COMPILERCHECK: content
@@ -70,8 +70,6 @@ jobs:
           path: /home/runner/.cache/ccache
           key: ccache61-${{ github.ref_name }}-${{ github.sha }}
 
-      # Bring-up stage 1: no AnyKernel3 zip yet (nothing lahaina-specific
-      # boots before the lahaina clock/pinctrl/interconnect drivers are in).
       - name: Package
         if: always()
         run: |
@@ -79,10 +77,121 @@ jobs:
           cp out/arch/arm64/boot/Image dist/ 2>/dev/null || true
           D=out/arch/arm64/boot/dts/vendor/haydn
           cat $D/lahaina.dtb $D/lahaina-v2.dtb $D/lahaina-v2.1.dtb > dist/dtb 2>/dev/null || true
-          cp $D/haydn-sm8350-overlay.dtbo dist/ 2>/dev/null || true
+          curl -fsSL "https://android.googlesource.com/platform/system/libufdt/+/refs/heads/main/utils/src/mkdtboimg.py?format=TEXT" | base64 -d > mkdtboimg.py || true
+          [ -f $D/haydn-sm8350-overlay.dtbo ] && python3 mkdtboimg.py create dist/dtbo.img --page_size=4096 $D/haydn-sm8350-overlay.dtbo || true
           cp out/.config dist/config
           grep -E "error:|Error [0-9]" build.log | head -300 > dist/errors.txt || true
           ls -la dist
+
+      - name: Vendor_boot module set
+        run: |
+          make O=out CC="ccache clang" HOSTCC="ccache clang" INSTALL_MOD_PATH=$PWD/mods INSTALL_MOD_STRIP=1 DEPMOD=true modules_install
+          KREL=$(cat out/include/config/kernel.release)
+          V=$PWD/dist/vendor_modules F=$PWD/flat/lib/modules/0.0
+          rm -rf "$V" flat; mkdir -p "$V" "$F"
+          find mods/lib/modules/$KREL -name '*.ko' -exec cp {} "$F"/ \;
+          dups=$(find mods/lib/modules/$KREL -name '*.ko' -printf '%f\n' | sort | uniq -d)
+          [ -z "$dups" ] || { echo "duplicate module names: $dups"; exit 1; }
+          depmod -b $PWD/flat 0.0
+          cp "$F"/*.ko "$V"/
+          # first stage init wants /lib/modules/ paths (as the AOSP build writes them)
+          sed -E 's#([^ :]+\.ko)#/lib/modules/\1#g' "$F"/modules.dep > "$V"/modules.dep
+          cp "$F"/modules.alias "$F"/modules.softdep "$V"/
+          # normal boot: every module, in kernel build order (deps come first anyway)
+          while read -r m; do b=$(basename "$m"); [ -f "$V/$b" ] && echo "$b"; done < out/modules.order | awk '!s[$0]++' > "$V"/modules.load
+          for k in "$V"/*.ko; do b=$(basename $k); grep -qx "$b" "$V"/modules.load || echo "$b" >> "$V"/modules.load; done
+          # recovery: haydn BOOT_KERNEL_MODULES. The 6.1 tree has none of the
+          # haydn device/techpack modules yet (display, touch, audio, charger),
+          # so recovery gets the same full set and has no display or touch.
+          cp "$V"/modules.load "$V"/modules.load.recovery
+          for b in adsp_loader_dlkm.ko apr_dlkm.ko focaltech_touch.ko hwid.ko mmhardware_sysfs_dlkm.ko \
+                   msm_drm.ko q6_notifier_dlkm.ko q6_pdr_dlkm.ko qti_battery_charger_main.ko \
+                   snd_event_dlkm.ko xiaomi_touch.ko; do
+            [ -f "$V/$b" ] || echo "::warning::first stage module $b not built yet"
+          done
+          echo "modules: $(wc -l < $V/modules.load), size: $(du -sh $V | cut -f1)"
+
+      - name: AnyKernel3 zip
+        run: |
+          git clone -q https://github.com/osm0sis/AnyKernel3 ak3
+          git -C ak3 checkout -q 41f04bd
+          cd ak3
+          rm -rf .git .github README.md anykernel.sh modules patch ramdisk
+          cp ../dist/Image ../dist/dtb ../dist/dtbo.img .
+          cp -r ../dist/vendor_modules .
+          KREL=$(cat ../out/include/config/kernel.release)
+          cat > anykernel.sh <<'AKEOF'
+          ### AnyKernel3 Ramdisk Mod Script
+          ## osm0sis @ xda-developers
+
+          ### AnyKernel setup
+          properties() { '
+          kernel.string=haydn 6.1 BRING-UP DIAGNOSTIC (on-screen kernel log) by Thunderstorm1708
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=haydn
+          device.name2=haydnin
+          device.name3=haydnpro
+          supported.versions=
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; } # end properties
+
+          ### boot: kernel Image (dtbo.img is flashed by write_boot)
+          BLOCK=boot;
+          IS_SLOT_DEVICE=auto;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+          NO_BLOCK_DISPLAY=1;
+
+          . tools/ak3-core.sh;
+
+          dump_boot;
+          write_boot;
+
+          ### vendor_boot: dtb + 6.1 kernel modules in the vendor ramdisk
+          ## modules from another kernel cannot load into 6.1, so the vendor
+          ## ramdisk /lib/modules is replaced and first stage init loads every
+          ## 6.1 module
+          BLOCK=vendor_boot;
+          IS_SLOT_DEVICE=auto;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+          NO_BLOCK_DISPLAY=1;
+
+          reset_ak;
+          dump_boot;
+
+          moddir=;
+          for d in $RAMDISK/lib/modules $VENDORRD/*/lib/modules; do
+            [ -d "$d" ] && { moddir=$d; break; };
+          done;
+          if [ ! "$moddir" ]; then
+            [ -d $RAMDISK ] || abort "vendor ramdisk was not unpacked. Aborting...";
+            moddir=$RAMDISK/lib/modules;
+            mkdir -p $moddir;
+            chmod 0755 $RAMDISK/lib $moddir;
+          fi;
+          ui_print " " "Installing 6.1 modules to vendor_boot...";
+          rm -f $moddir/*;
+          cp -f $AKHOME/vendor_modules/* $moddir/;
+          chmod 0644 $moddir/*;
+          ui_print "$(wc -l < $moddir/modules.load) modules";
+
+          write_boot;
+          AKEOF
+          sed -i 's/^          //' anykernel.sh
+          zip -r9 ../haydn-6.1-DIAG-${KREL}-${{ github.run_number }}.zip . -x '.git*'
+          cd ..; unzip -l haydn-6.1-*.zip | tail -3
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: haydn-6.1-anykernel3-${{ github.run_number }}
+          path: haydn-6.1-*.zip
+          compression-level: 0
 
       - uses: actions/upload-artifact@v4
         if: always()
