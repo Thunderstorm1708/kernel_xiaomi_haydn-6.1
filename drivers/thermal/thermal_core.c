@@ -769,7 +769,8 @@ static void thermal_release(struct device *dev)
 	}
 }
 
-static struct class thermal_class = {
+/* not static: the Xiaomi thermal_message node (thermal_message.c) uses it */
+struct class thermal_class = {
 	.name = "thermal",
 	.dev_release = thermal_release,
 };
@@ -1503,6 +1504,11 @@ static int __init thermal_init(void)
 	result = class_register(&thermal_class);
 	if (result)
 		goto unregister_governors;
+
+#ifdef CONFIG_MI_THERMAL_MESSAGE
+	if (thermal_message_node_create())
+		pr_warn("Thermal: failed to create thermal_message node\n");
+#endif
 
 	result = register_pm_notifier(&thermal_pm_nb);
 	if (result)
