@@ -324,7 +324,7 @@ skip_txrx_clk:
 		!phy_common->rx_sym0_phy_clk ||
 		!phy_common->rx_sym1_phy_clk ||
 		!phy_common->tx_sym0_phy_clk)
-		dev_err(phy_common->dev, "%s: null clock\n", __func__);
+		dev_dbg(phy_common->dev, "%s: null clock\n", __func__);
 out:
 	return err;
 }
