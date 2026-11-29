@@ -31,7 +31,12 @@
  * 64 based on software design. It should be increased if any of the
  * hardware block has more subblocks.
  */
-#define MAX_SDE_HW_BLK  64
+/*
+ * haydn: 128 (was 64). The 6.1 qcom,sde-creq-lut with the two lahaina
+ * qos refresh rates (60/120) is 2 x 9 use cases x 2 types x 2 = 72 u32.
+ * Only the heap-allocated DT parse buffers use this.
+ */
+#define MAX_SDE_HW_BLK  128
 
 /* each entry will have register address and bit offset in that register */
 #define MAX_BIT_OFFSET 2
