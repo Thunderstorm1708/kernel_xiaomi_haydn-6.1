@@ -769,11 +769,15 @@ static void thermal_release(struct device *dev)
 	}
 }
 
-/* not static: the Xiaomi thermal_message node (thermal_message.c) uses it */
+/*
+ * not static: the Xiaomi thermal_message node (thermal_message.c) and
+ * mi_thermal_interface (a module) use it
+ */
 struct class thermal_class = {
 	.name = "thermal",
 	.dev_release = thermal_release,
 };
+EXPORT_SYMBOL_GPL(thermal_class);
 
 static inline
 void print_bind_err_msg(struct thermal_zone_device *tz,
