@@ -4,6 +4,7 @@
  */
 
 #include <linux/dma-buf.h>
+#include <linux/iosys-map.h>
 #include <linux/ion.h>
 #include "msm_vidc.h"
 #include "msm_vidc_debug.h"
@@ -60,7 +61,12 @@ static int msm_dma_get_device_address(struct dma_buf *dbuf, unsigned long align,
 		 * Get the scatterlist for the given attachment
 		 * Mapping of sg is taken care by map attachment
 		 */
-		attach->dma_map_attrs = DMA_ATTR_DELAYED_UNMAP;
+		/*
+		 * 6.1: no DMA_ATTR_DELAYED_UNMAP (the ION map_dma_buf maps on
+		 * every attach here) and no DMA_ATTR_IOMMU_USE_UPSTREAM_HINT
+		 * (msm-5.4 system cache hint for the IOMMU)
+		 */
+		attach->dma_map_attrs = 0;
 		/*
 		 * We do not need dma_map function to perform cache operations
 		 * on the whole buffer size and hence pass skip sync flag.
@@ -68,9 +74,6 @@ static int msm_dma_get_device_address(struct dma_buf *dbuf, unsigned long align,
 		 * required buffer size
 		 */
 		attach->dma_map_attrs |= DMA_ATTR_SKIP_CPU_SYNC;
-		if (res->sys_cache_present)
-			attach->dma_map_attrs |=
-				DMA_ATTR_IOMMU_USE_UPSTREAM_HINT;
 
 		table = dma_buf_map_attachment(attach, DMA_BIDIRECTIONAL);
 		if (IS_ERR_OR_NULL(table)) {
@@ -430,8 +433,10 @@ static int alloc_dma_mem(size_t size, u32 align, u32 flags,
 	}
 
 	if (map_kernel) {
+		struct iosys_map map;
+
 		dma_buf_begin_cpu_access(dbuf, DMA_BIDIRECTIONAL);
-		mem->kvaddr = dma_buf_vmap(dbuf);
+		mem->kvaddr = dma_buf_vmap(dbuf, &map) ? NULL : map.vaddr;
 		if (!mem->kvaddr) {
 			s_vpr_e(sid, "Failed to map shared mem in kernel\n");
 			rc = -EIO;
@@ -473,7 +478,9 @@ static int free_dma_mem(struct msm_smem *mem, u32 sid)
 	}
 
 	if (mem->kvaddr) {
-		dma_buf_vunmap(dbuf, mem->kvaddr);
+		struct iosys_map map = IOSYS_MAP_INIT_VADDR(mem->kvaddr);
+
+		dma_buf_vunmap(dbuf, &map);
 		mem->kvaddr = NULL;
 		dma_buf_end_cpu_access(dbuf, DMA_BIDIRECTIONAL);
 	}

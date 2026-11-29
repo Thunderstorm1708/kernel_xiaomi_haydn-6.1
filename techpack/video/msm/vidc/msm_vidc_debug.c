@@ -6,6 +6,7 @@
 #define CREATE_TRACE_POINTS
 #define MAX_SSR_STRING_LEN 64
 #define MAX_DEBUG_LEVEL_STRING_LEN 15
+#include <soc/qcom/of_common.h>
 #include "msm_vidc_debug.h"
 #include "vidc_hfi_api.h"
 
