@@ -143,6 +143,25 @@ Every section of the 5.10 `PORTING-haydn.md` (diag) checked against 6.1.
 | PDC, TSENS, HWKM v1 for FBE | done: PDC; THERMAL_TSENS_LEGACY and QTI_HW_KEY_MANAGER_V1 on (both drivers already in this tree); 5.10 invalidate-key-before-init fix to check |
 | ramoops, warm reset, logdump x2, bootlog | DT ramoops; bootlog with the diag config |
 
+### First boot test (diag)
+
+- `vendor/haydn_diag.config`: simplefb on the XBL splash buffer + fbcon
+  (TER16x32), `panic_timeout=0`, bootlog to logdump, DPM watchdog,
+  `loglevel=7 printk.devkmsg=on clk_ignore_unused pd_ignore_unused`.
+- bootlog ported from 5.10 diag (with the deferred-probe dump before /init
+  and the probe trace after it). Read: `dd if=/dev/block/by-name/logdump
+  bs=1M count=16 | tr -d '\0'` (check both logdump partitions).
+- CI builds the AnyKernel3 zip as on 5.10: Image, dtb, dtbo.img, every module
+  in vendor_boot with modules.load in build order.
+- Not in the 6.1 tree yet: `haydn_GKI.config` device drivers (Focaltech,
+  xiaomi_touch, FPC, haptics, Xiaomi charger/BQ2597X, hwid, mi_thermal, IR,
+  CNSS QCA6490, flash LED) and the 5.10 techpacks (display, audio, camera,
+  video, CVP, KGSL). So the first boot can at best reach first-stage init:
+  no panel driver (the splash stays with the log on it), no touch, and
+  recovery (same vendor_boot) has no display or touch either.
+- First stage init stops on the first module that fails to load; the
+  on-screen log and logdump show which one.
+
 ### Still open for stage 2-3
 
 - `qcom,adc-tm7` nodes -> 6.1 `qcom-spmi-adc-tm5` binding; `qcom,qpnp-revid`.
