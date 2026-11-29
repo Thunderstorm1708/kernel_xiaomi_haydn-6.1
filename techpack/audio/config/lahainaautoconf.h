@@ -15,7 +15,7 @@
 #define CONFIG_MSM_ADSP_LOADER 1
 #define CONFIG_REGMAP_SWR 1
 #define CONFIG_MSM_QDSP6_SSR 1
-#define CONFIG_MSM_QDSP6_PDR 1
+/* haydn 6.1: PDR off, see lahainaauto.conf */
 #define CONFIG_MSM_QDSP6_NOTIFIER 1
 #define CONFIG_SND_SOC_MSM_HOSTLESS_PCM 1
 #define CONFIG_SOUNDWIRE 1

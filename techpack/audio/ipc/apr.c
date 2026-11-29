@@ -24,7 +24,6 @@
 #include <linux/of_platform.h>
 #include <linux/ratelimit.h>
 #include <soc/qcom/boot_stats.h>
-#include <soc/qcom/subsystem_restart.h>
 #include <linux/qcom_scm.h>
 #include <soc/snd_event.h>
 #include <dsp/apr_audio-v2.h>
@@ -332,25 +331,15 @@ static void apr_adsp_up(void)
 
 int apr_load_adsp_image(void)
 {
-	int rc = 0;
+	/*
+	 * haydn 6.1: the ADSP remoteproc is booted by the lahaina PAS
+	 * (auto boot) and the adsp-loader; nothing to load here
+	 */
+	if (apr_get_q6_state() == APR_SUBSYS_LOADED)
+		return 0;
 
-	mutex_lock(&q6.lock);
-	if (apr_get_q6_state() == APR_SUBSYS_UP) {
-		q6.pil = subsystem_get("adsp");
-		if (IS_ERR(q6.pil)) {
-			rc = PTR_ERR(q6.pil);
-			pr_err("APR: Unable to load q6 image, error:%d\n", rc);
-		} else {
-			apr_set_q6_state(APR_SUBSYS_LOADED);
-			pr_debug("APR: Image is loaded, stated\n");
-		}
-	} else if (apr_get_q6_state() == APR_SUBSYS_LOADED) {
-		pr_debug("APR: q6 image already loaded\n");
-	} else {
-		pr_debug("APR: cannot load state %d\n", apr_get_q6_state());
-	}
-	mutex_unlock(&q6.lock);
-	return rc;
+	pr_debug("APR: q6 not loaded yet, state %d\n", apr_get_q6_state());
+	return -EAGAIN;
 }
 
 struct apr_client *apr_get_client(int dest_id, int client_id)
@@ -842,6 +831,19 @@ void apr_register_adsp_state_cb(void *adsp_cb, void *client_handle)
 	q6.client_handle = client_handle;
 }
 EXPORT_SYMBOL(apr_register_adsp_state_cb);
+
+/**
+ * apr_request_adsp_restart - ask the adsp-loader to restart the ADSP
+ *
+ * haydn 6.1: replaces subsystem_restart("adsp") for the Xiaomi ADSP error
+ * recovery in adsp_err.c; the adsp-loader state callback reports a crash
+ * to the ADSP remoteproc.
+ */
+void apr_request_adsp_restart(void)
+{
+	schedule_work(&apr_cb_work);
+}
+EXPORT_SYMBOL(apr_request_adsp_restart);
 
 /**
  * apr_start_rx_rt - Clients call to vote for thread

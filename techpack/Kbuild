@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# msm-5.4 lahaina techpacks (via haydn 5.10), forward-ported to 6.1 one at a time.
+# Only the techpacks listed in TECHPACK_DIRS are built.
+TECHPACK ?= y
+
+# The Xiaomi techpack parts are selected by the device (5.4/5.10 CI set it
+# in the environment)
+TARGET_PRODUCT ?= haydn
+export TARGET_PRODUCT
+TECHPACK_DIRS ?= stub audio
+
+obj-$(TECHPACK) += $(addsuffix /,$(TECHPACK_DIRS))

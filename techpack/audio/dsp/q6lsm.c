@@ -2194,7 +2194,7 @@ static int q6lsm_mmapcallback(struct apr_client_data *data, void *priv)
 			pr_warn("%s: Unexpected command 0x%x\n", __func__,
 				command);
 		}
-		/* fallthrough */
+		fallthrough;
 	default:
 		pr_debug("%s: command 0x%x return code 0x%x opcode 0x%x\n",
 			 __func__, command, retcode, data->opcode);
@@ -3121,12 +3121,11 @@ int __init q6lsm_init(void)
 #ifdef CONFIG_DEBUG_FS
 	lsm_common.entry = debugfs_create_dir("q6lsm_apr", NULL);
 	if (!IS_ERR_OR_NULL(lsm_common.entry)) {
-		if (IS_ERR(debugfs_create_bool("panic_on_timeout", 0644,
-					       lsm_common.entry,
-					       &lsm_common.panic_on_timeout)))
-			lsm_common.panic_on_timeout = false;
-		else
-			pr_info("%s: panic_on_timeout debugfs flag is created\n", __func__);
+		/* 6.1: debugfs_create_bool() returns void */
+		debugfs_create_bool("panic_on_timeout", 0644,
+				    lsm_common.entry,
+				    &lsm_common.panic_on_timeout);
+		pr_info("%s: panic_on_timeout debugfs flag is created\n", __func__);
 	}
 #endif
 	return 0;

@@ -164,6 +164,7 @@ static int cs35l41_dsp_power_ev(struct snd_soc_dapm_widget *w,
 			wm_halo_early_event(w, kcontrol, event);
 			wm_halo_event(w, kcontrol, event);
 		}
+		fallthrough;
 	default:
 		return 0;
 	}
@@ -183,6 +184,7 @@ static int cs35l41_dsp_load_ev(struct snd_soc_dapm_widget *w,
 			wm_halo_event(w, kcontrol, event);
 			cs35l41->halo_booted = true;
 		}
+		fallthrough;
 	default:
 		return 0;
 	}
@@ -1427,7 +1429,7 @@ static int cs35l41_is_speaker_in_handset(struct snd_pcm_substream *substream,
 	if (strcmp(dai->name, SPK_DAI_NAME))
 		return 0;
 
-	for (i = 0; i < rtd->num_codecs; i++) {
+	for (i = 0; i < rtd->dai_link->num_codecs; i++) {
 		if (!strcmp(RCV_DAI_NAME, asoc_rtd_to_codec(rtd, i)->name))
 			rcv_dai = asoc_rtd_to_codec(rtd, i);
 	}
@@ -2193,7 +2195,7 @@ static struct snd_soc_dai_driver cs35l41_dai[] = {
 			.formats = CS35L41_TX_FORMATS,
 		},
 		.ops = &cs35l41_ops,
-		.symmetric_rates = 1,
+		.symmetric_rate = 1,
 	},
 };
 

@@ -6,7 +6,6 @@
 #define __APR_H_
 
 #include <linux/mutex.h>
-#include <soc/qcom/subsystem_notif.h>
 
 enum apr_subsys_state {
 	APR_SUBSYS_DOWN,
@@ -195,5 +194,6 @@ uint16_t apr_get_reset_domain(uint16_t proc);
 int apr_start_rx_rt(void *handle);
 int apr_end_rx_rt(void *handle);
 void apr_register_adsp_state_cb(void *adsp_cb, void *client_handle);
+void apr_request_adsp_restart(void);
 int apr_pkt_config(void *handle, struct apr_pkt_cfg *cfg);
 #endif

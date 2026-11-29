@@ -128,7 +128,8 @@ int us_setup_trigger_sensor(struct iio_dev *indio_dev)
 	struct iio_trigger *trigger;
 	int ret;
 
-	trigger = iio_trigger_alloc("%s-dev%d", indio_dev->name, indio_dev->id);
+	trigger = iio_trigger_alloc(indio_dev->dev.parent, "%s-dev%d",
+				    indio_dev->name, iio_device_id(indio_dev));
 	if (!trigger)
 		return -ENOMEM;
 
@@ -233,7 +234,7 @@ int iio_trigger_buffer_setup(struct iio_dev *indio_dev,
             indio_dev,
             "%s_consumer%d",
             indio_dev->name,
-            indio_dev->id);
+            iio_device_id(indio_dev));
     if (indio_dev->pollfunc == NULL) {
         ret = -ENOMEM;
         goto error_kfifo_free;
