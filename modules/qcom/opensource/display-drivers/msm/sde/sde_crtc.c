@@ -228,10 +228,14 @@ void sde_crtc_get_mixer_resolution(struct drm_crtc *crtc, struct drm_crtc_state 
 		*height = cstate->ds_cfg[0].lm_height;
 	} else if (virt_cstate && virt_cstate->dnsc_blur_count) {
 		*width = (virt_cstate->dnsc_blur_cfg[0].src_width
-				* virt_cstate->dnsc_blur_count) / sde_crtc->num_mixers;
+				* virt_cstate->dnsc_blur_count);
+		if (sde_crtc->num_mixers)
+			*width /= sde_crtc->num_mixers;
 		*height = virt_cstate->dnsc_blur_cfg[0].src_height;
 	} else {
-		*width = mode->hdisplay / sde_crtc->num_mixers;
+		/* num_mixers is 0 for a moment during ESD recovery */
+		*width = sde_crtc->num_mixers ?
+			mode->hdisplay / sde_crtc->num_mixers : mode->hdisplay;
 		*height = mode->vdisplay;
 	}
 }
