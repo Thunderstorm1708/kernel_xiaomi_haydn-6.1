@@ -5,8 +5,8 @@
 
 #include <linux/module.h>
 #include <linux/slab.h>
-#include <soc/qcom/subsystem_notif.h>
-#include <soc/qcom/service-notifier.h>
+#include <linux/remoteproc/qcom_rproc.h>
+#include <linux/soc/qcom/pdr.h>
 #include <dsp/audio_notifier.h>
 #include "audio_ssr.h"
 #include "audio_pdr.h"
@@ -159,13 +159,19 @@ static int audio_notifier_reg_service(int service, int domain)
 		handle = audio_ssr_register(
 			service_data[service][domain].domain_id,
 			service_data[service][domain].nb);
+		/*
+		 * haydn 6.1: the remoteproc may have auto booted before
+		 * this module loaded; start from its real state
+		 */
+		if (audio_ssr_is_up(service_data[service][domain].domain_id))
+			curr_state = AUDIO_NOTIFIER_SERVICE_UP;
 		break;
 	case AUDIO_NOTIFIER_PDR_SERVICE:
 		handle = audio_pdr_service_register(
 			service_data[service][domain].domain_id,
 			service_data[service][domain].nb, &curr_state);
 
-		if (curr_state == SERVREG_NOTIF_SERVICE_STATE_UP_V01)
+		if (curr_state == SERVREG_SERVICE_STATE_UP)
 			curr_state = AUDIO_NOTIFIER_SERVICE_UP;
 		else
 			curr_state = AUDIO_NOTIFIER_SERVICE_DOWN;
@@ -272,9 +278,13 @@ static int audio_notifier_reg_client_service(struct client_data *client_data,
 
 	/*
 	 * PDR registration returns current state
-	 * Force callback of client with current state for PDR
+	 * Force callback of client with current state for PDR, and for SSR
+	 * when the remoteproc is already up (haydn 6.1: auto boot)
 	 */
-	if (client_data->service == AUDIO_NOTIFIER_PDR_SERVICE) {
+	if (client_data->service == AUDIO_NOTIFIER_PDR_SERVICE ||
+	    (client_data->service == AUDIO_NOTIFIER_SSR_SERVICE &&
+	     service_data[service][domain].state ==
+			AUDIO_NOTIFIER_SERVICE_UP)) {
 		data.service = service;
 		data.domain = domain;
 		(void)client_data->nb->notifier_call(client_data->nb,
@@ -423,12 +433,12 @@ static int audio_notifier_convert_opcode(unsigned long opcode,
 	int ret = 0;
 
 	switch (opcode) {
-	case SUBSYS_AFTER_SHUTDOWN:
-	case SERVREG_NOTIF_SERVICE_STATE_DOWN_V01:
+	case QCOM_SSR_AFTER_SHUTDOWN:
+	case SERVREG_SERVICE_STATE_DOWN:
 		*notifier_opcode = AUDIO_NOTIFIER_SERVICE_DOWN;
 		break;
-	case SUBSYS_AFTER_POWERUP:
-	case SERVREG_NOTIF_SERVICE_STATE_UP_V01:
+	case QCOM_SSR_AFTER_POWERUP:
+	case SERVREG_SERVICE_STATE_UP:
 		*notifier_opcode = AUDIO_NOTIFIER_SERVICE_UP;
 		break;
 	default:

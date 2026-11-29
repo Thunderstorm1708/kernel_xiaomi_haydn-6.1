@@ -9,7 +9,7 @@
 #include <dsp/apr_audio-v2.h>
 
 #ifdef AUDIO_FORCE_RESTART_ADSP_TEMP
-#include <soc/qcom/subsystem_restart.h>
+#include <ipc/apr.h>
 #include <linux/version.h>
 #endif
 
@@ -161,7 +161,7 @@ static void adsp_err_check_restart(u32 adsp_error)
 					(curtime.tv_sec - last_time <= ADSP_ERR_LIMITED_TIME)) {
 			err_count = 0;
 			pr_err("%s: DSP returned error more than limited, restart now !\n", __func__);
-			subsystem_restart("adsp");
+			apr_request_adsp_restart();
 		}
 
 		last_time = curtime.tv_sec;

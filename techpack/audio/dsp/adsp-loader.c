@@ -16,8 +16,14 @@
 #include <linux/workqueue.h>
 #include <linux/nvmem-consumer.h>
 #include <linux/slab.h>
+#include <linux/remoteproc.h>
+#include <linux/remoteproc/qcom_rproc.h>
 #include <soc/qcom/boot_stats.h>
-#include <soc/qcom/subsystem_restart.h>
+
+/*
+ * haydn 6.1: msm-5.4 PIL (subsystem_get/put/restart) is replaced by the
+ * remoteproc of qcom,rproc-handle (the lahaina ADSP PAS)
+ */
 
 #define Q6_PIL_GET_DELAY_MS 100
 #define BOOT_CMD 1
@@ -36,6 +42,10 @@ static ssize_t adsp_ssr_store(struct kobject *kobj,
 
 struct adsp_loader_private {
 	void *pil_h;
+	struct rproc *rproc;	/* haydn: ADSP remoteproc */
+	struct rproc *mdsp;	/* haydn: modem, qcom,proc-img-to-load */
+	bool adsp_booted;
+	bool mdsp_booted;
 	struct kobject *boot_adsp_obj;
 	struct attribute_group *attr_group;
 	char *adsp_fw_name;
@@ -59,7 +69,6 @@ static void adsp_loader_unload(struct platform_device *pdev);
 
 static int adsp_restart_subsys(void)
 {
-	struct subsys_device *adsp_dev = NULL;
 	struct platform_device *pdev = adsp_private;
 	struct adsp_loader_private *priv = NULL;
 	int rc = -EINVAL;
@@ -68,18 +77,13 @@ static int adsp_restart_subsys(void)
 	if (!priv)
 		return rc;
 
-	adsp_dev = (struct subsys_device *)priv->pil_h;
-	if (!adsp_dev)
+	if (!priv->rproc || !priv->adsp_booted)
 		return rc;
 
-	/* subsystem_restart_dev has worker queue to handle */
-	rc = subsystem_restart_dev(adsp_dev);
-	if (rc) {
-		dev_err(&pdev->dev, "subsystem_restart_dev failed\n");
-		return rc;
-	}
-	pr_debug("%s :: Restart Success %d\n", __func__, rc);
-	return rc;
+	/* remoteproc recovery runs from its own work queue */
+	rproc_report_crash(priv->rproc, RPROC_FATAL_ERROR);
+	pr_debug("%s :: Restart requested\n", __func__);
+	return 0;
 }
 
 static void adsp_load_state_notify_cb(enum apr_subsys_state state,
@@ -152,11 +156,19 @@ static void adsp_load_fw(struct work_struct *adsp_ldr_work)
 				goto fail;
 			}
 
-			priv->pil_h = subsystem_get("modem");
-			if (IS_ERR(priv->pil_h)) {
-				dev_err(&pdev->dev, "%s: pil get failed,\n",
+			if (!priv->mdsp) {
+				dev_err(&pdev->dev, "%s: no modem remoteproc\n",
 					__func__);
 				goto fail;
+			}
+			if (!priv->mdsp_booted) {
+				rc = rproc_boot(priv->mdsp);
+				if (rc) {
+					dev_err(&pdev->dev, "%s: modem boot failed, rc=%d\n",
+						__func__, rc);
+					goto fail;
+				}
+				priv->mdsp_booted = true;
 			}
 
 			/* Set the state of the ADSP in APR driver */
@@ -181,26 +193,43 @@ load_adsp:
 				" %s: Private data get failed\n", __func__);
 				goto fail;
 			}
+			if (priv->adsp_booted) {
+				dev_dbg(&pdev->dev, "%s: ADSP already booted\n",
+					__func__);
+				goto adsp_cb;
+			}
 			if (!priv->adsp_fw_name) {
 				dev_dbg(&pdev->dev, "%s: Load default ADSP\n",
 					__func__);
-				priv->pil_h = subsystem_get("adsp");
 			} else {
 				dev_dbg(&pdev->dev, "%s: Load ADSP with fw name %s\n",
 					__func__, priv->adsp_fw_name);
-				priv->pil_h = subsystem_get_with_fwname("adsp", priv->adsp_fw_name);
+				rc = rproc_set_firmware(priv->rproc,
+							priv->adsp_fw_name);
+				if (rc)
+					dev_err(&pdev->dev, "%s: rproc_set_firmware failed, rc=%d\n",
+						__func__, rc);
 			}
 
-			if (IS_ERR(priv->pil_h)) {
-				dev_err(&pdev->dev, "%s: pil get failed,\n",
-					__func__);
+			/*
+			 * The lahaina ADSP PAS auto boots; rproc_boot() then
+			 * only takes a reference (or boots it if the early
+			 * firmware load failed)
+			 */
+			rc = rproc_boot(priv->rproc);
+			if (rc) {
+				dev_err(&pdev->dev, "%s: ADSP boot failed, rc=%d\n",
+					__func__, rc);
 				goto fail;
 			}
+			priv->adsp_booted = true;
+			priv->pil_h = priv->rproc;
 		} else if (adsp_state == APR_SUBSYS_LOADED) {
 			dev_dbg(&pdev->dev,
 			"%s: ADSP state = %x\n", __func__, adsp_state);
 		}
 
+adsp_cb:
 		dev_dbg(&pdev->dev, "%s: Q6/ADSP image is loaded\n", __func__);
 		apr_register_adsp_state_cb(padsp_restart_cb, adsp_private);
 		goto success;
@@ -278,9 +307,10 @@ static void adsp_loader_unload(struct platform_device *pdev)
 	if (!priv)
 		return;
 
-	if (priv->pil_h) {
-		dev_dbg(&pdev->dev, "%s: calling subsystem put\n", __func__);
-		subsystem_put(priv->pil_h);
+	if (priv->adsp_booted) {
+		dev_dbg(&pdev->dev, "%s: calling rproc_shutdown\n", __func__);
+		rproc_shutdown(priv->rproc);
+		priv->adsp_booted = false;
 		priv->pil_h = NULL;
 	}
 }
@@ -349,10 +379,19 @@ static int adsp_loader_remove(struct platform_device *pdev)
 	if (!priv)
 		return 0;
 
-	if (priv->pil_h) {
-		subsystem_put(priv->pil_h);
+	if (priv->adsp_booted) {
+		rproc_shutdown(priv->rproc);
+		priv->adsp_booted = false;
 		priv->pil_h = NULL;
 	}
+	if (priv->mdsp_booted) {
+		rproc_shutdown(priv->mdsp);
+		priv->mdsp_booted = false;
+	}
+	if (priv->rproc)
+		rproc_put(priv->rproc);
+	if (priv->mdsp)
+		rproc_put(priv->mdsp);
 
 	if (priv->boot_adsp_obj) {
 		sysfs_remove_group(priv->boot_adsp_obj, priv->attr_group);
@@ -378,14 +417,42 @@ static int adsp_loader_probe(struct platform_device *pdev)
 	int ret = 0;
 	u32 adsp_fuse_not_supported = 0;
 	const char *adsp_fw_name;
+	struct device_node *np;
+	struct rproc *adsp, *mdsp = NULL;
+
+	np = of_parse_phandle(pdev->dev.of_node, "qcom,rproc-handle", 0);
+	if (!np) {
+		dev_err(&pdev->dev, "%s: missing qcom,rproc-handle\n", __func__);
+		return -EINVAL;
+	}
+	adsp = rproc_get_by_phandle(np->phandle);
+	of_node_put(np);
+	if (!adsp)
+		return -EPROBE_DEFER;
+
+	/* optional modem image, msm-5.4 qcom,proc-img-to-load = "modem" */
+	np = of_parse_phandle(pdev->dev.of_node, "qcom,mdsp-rproc-handle", 0);
+	if (np) {
+		mdsp = rproc_get_by_phandle(np->phandle);
+		of_node_put(np);
+		if (!mdsp) {
+			rproc_put(adsp);
+			return -EPROBE_DEFER;
+		}
+	}
 
 	ret = adsp_loader_init_sysfs(pdev);
 	if (ret != 0) {
 		dev_err(&pdev->dev, "%s: Error in initing sysfs\n", __func__);
+		rproc_put(adsp);
+		if (mdsp)
+			rproc_put(mdsp);
 		return ret;
 	}
 
 	priv = platform_get_drvdata(pdev);
+	priv->rproc = adsp;
+	priv->mdsp = mdsp;
 	/* get adsp variant idx */
 	cell = nvmem_cell_get(&pdev->dev, "adsp_variant");
 	if (IS_ERR_OR_NULL(cell)) {

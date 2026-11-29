@@ -776,6 +776,8 @@ int elliptic_system_configuration_param_get(
 	case ELLIPTIC_SYSTEM_CONFIGURATION_CALIBRATION_METHOD:
 		ucontrol->value.integer.value[0] =
 			elliptic_system_configuration_cache.calibration_method;
+		/* 6.1: was an unannotated fall-through into DEBUG_MODE */
+		break;
 	case ELLIPTIC_SYSTEM_CONFIGURATION_DEBUG_MODE:
 		ucontrol->value.integer.value[0] =
 			elliptic_system_configuration_cache.debug_mode;

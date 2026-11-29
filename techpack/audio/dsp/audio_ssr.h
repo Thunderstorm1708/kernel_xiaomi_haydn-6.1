@@ -39,6 +39,9 @@ void *audio_ssr_register(int domain_id, struct notifier_block *nb);
  */
 int audio_ssr_deregister(void *handle, struct notifier_block *nb);
 
+/* haydn: true once the domain's remoteproc sent QCOM_SSR_AFTER_POWERUP */
+bool audio_ssr_is_up(int domain_id);
+
 
 /*
  * Use audio_ssr_send_nmi to force a RAM dump on ADSP
@@ -59,6 +62,11 @@ static inline void *audio_ssr_register(int domain_id,
 static inline int audio_ssr_deregister(void *handle, struct notifier_block *nb)
 {
 	return 0;
+}
+
+static inline bool audio_ssr_is_up(int domain_id)
+{
+	return false;
 }
 
 static inline void audio_ssr_send_nmi(void *ssr_cb_data)

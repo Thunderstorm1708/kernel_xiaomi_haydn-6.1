@@ -103,7 +103,7 @@ static int cs35l41_i2c_probe(struct i2c_client *client,
 	return cs35l41_probe(cs35l41, pdata);
 }
 
-static int cs35l41_i2c_remove(struct i2c_client *client)
+static void cs35l41_i2c_remove(struct i2c_client *client)
 {
 	struct cs35l41_private *cs35l41 = i2c_get_clientdata(client);
 
@@ -112,7 +112,6 @@ static int cs35l41_i2c_remove(struct i2c_client *client)
 	regulator_bulk_disable(cs35l41->num_supplies, cs35l41->supplies);
 	snd_soc_unregister_component(cs35l41->dev);
 	snd_event_client_deregister(cs35l41->dev);
-	return 0;
 }
 
 static const struct of_device_id cs35l41_of_match[] = {

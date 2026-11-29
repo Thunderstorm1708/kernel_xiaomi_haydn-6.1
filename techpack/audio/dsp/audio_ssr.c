@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * Copyright (c) 2016, The Linux Foundation. All rights reserved.
+ * Copyright (c) 2016, 2020 The Linux Foundation. All rights reserved.
+ *
+ * haydn 6.1: the msm-5.4 subsystem notifier is gone; use the remoteproc
+ * qcom SSR notifier (qcom_common) with the lahaina SSR names.
  */
 
 #include <linux/module.h>
-#include <soc/qcom/subsystem_restart.h>
-#include <soc/qcom/subsystem_notif.h>
+#include <linux/remoteproc.h>
+#include <linux/remoteproc/qcom_rproc.h>
 #include "audio_ssr.h"
 
-static char *audio_ssr_domains[] = {
-	"adsp",
-	"modem"
+static const char * const audio_ssr_domains[AUDIO_SSR_DOMAIN_MAX] = {
+	[AUDIO_SSR_DOMAIN_ADSP] = "lpass",
+	[AUDIO_SSR_DOMAIN_MODEM] = "mpss",
 };
 
 /**
@@ -30,8 +33,7 @@ void *audio_ssr_register(int domain_id, struct notifier_block *nb)
 		return ERR_PTR(-EINVAL);
 	}
 
-	return subsys_notif_register_notifier(
-		audio_ssr_domains[domain_id], nb);
+	return qcom_register_ssr_notifier(audio_ssr_domains[domain_id], nb);
 }
 EXPORT_SYMBOL(audio_ssr_register);
 
@@ -46,7 +48,37 @@ EXPORT_SYMBOL(audio_ssr_register);
  */
 int audio_ssr_deregister(void *handle, struct notifier_block *nb)
 {
-	return subsys_notif_unregister_notifier(handle, nb);
+	return qcom_unregister_ssr_notifier(handle, nb);
 }
 EXPORT_SYMBOL(audio_ssr_deregister);
 
+/**
+ * audio_ssr_is_up -
+ *        whether the domain's remoteproc is already running
+ *
+ * @domain_id: Domain ID
+ *
+ * The lahaina remoteprocs auto boot, possibly before the audio modules
+ * load, so the AFTER_POWERUP notification may already have been sent.
+ */
+bool audio_ssr_is_up(int domain_id)
+{
+	if ((domain_id < 0) ||
+	    (domain_id >= AUDIO_SSR_DOMAIN_MAX))
+		return false;
+
+	return qcom_ssr_last_event(audio_ssr_domains[domain_id]) ==
+		QCOM_SSR_AFTER_POWERUP;
+}
+EXPORT_SYMBOL(audio_ssr_is_up);
+
+/**
+ * audio_ssr_send_nmi -
+ *        msm-5.4 SSR NMI hook; nothing to do with remoteproc
+ *
+ * @ssr_cb_data: SSR callback data
+ */
+void audio_ssr_send_nmi(void *ssr_cb_data)
+{
+}
+EXPORT_SYMBOL(audio_ssr_send_nmi);

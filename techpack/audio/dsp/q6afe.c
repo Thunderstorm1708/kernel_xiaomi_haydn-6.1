@@ -47,7 +47,7 @@
 #endif
 
 #ifdef AUDIO_FORCE_RESTART_ADSP
-#include <soc/qcom/subsystem_restart.h>
+#include <ipc/apr.h>
 #define ADSP_ERR_LIMITED_COUNT   (3)
 static int err_count = 0;
 #endif
@@ -1403,6 +1403,7 @@ static int32_t afe_callback(struct apr_client_data *data, void *priv)
 				if (rtac_make_afe_callback(payload,
 							   data->payload_size))
 					return 0;
+				fallthrough;
 			case AFE_PORT_CMD_DEVICE_STOP:
 			case AFE_PORT_CMD_DEVICE_START:
 			case AFE_PSEUDOPORT_CMD_START:
@@ -1867,7 +1868,8 @@ static int afe_apr_send_clk_pkt(void *data, wait_queue_head_t *wait)
 				if (err_count >= ADSP_ERR_LIMITED_COUNT) {
 					err_count = 0;
 					pr_err("%s: DSP returned error more than limited, restart now !\n", __func__);
-					subsystem_restart("adsp");
+					/* 6.1: via the adsp-loader / remoteproc */
+					apr_request_adsp_restart();
 				}
 #endif
 			} else {
@@ -5696,7 +5698,7 @@ static int q6afe_send_dec_config(u16 port_id,
 			}
 			break;
 		}
-		/* fall through for abr enabled case */
+		fallthrough;
 	default:
 		pr_debug("%s:sending AFE_ENCDEC_PARAM_ID_DEC_TO_ENC_COMMUNICATION to DSP payload\n",
 			  __func__);
@@ -5739,7 +5741,7 @@ static int q6afe_send_dec_config(u16 port_id,
 				AFE_PORT_SAMPLE_RATE_48K;
 			break;
 		}
-		/* fall through for abr enabled case */
+		fallthrough;
 	case ASM_MEDIA_FMT_APTX_AD_SPEECH:
 		media_type.sample_rate = AFE_PORT_SAMPLE_RATE_32K;
 		break;

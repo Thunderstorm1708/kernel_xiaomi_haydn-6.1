@@ -13,6 +13,7 @@
 #include <linux/list.h>
 #include <linux/dma-mapping.h>
 #include <linux/dma-buf.h>
+#include <linux/iosys-map.h>
 #include <linux/platform_device.h>
 #include <linux/of_device.h>
 #include <linux/export.h>
@@ -41,6 +42,7 @@ struct msm_audio_ion_private {
 struct msm_audio_alloc_data {
 	size_t len;
 	void *vaddr;
+	struct iosys_map map;	/* 6.1 dma_buf_vmap() mapping */
 	struct dma_buf *dma_buf;
 	struct dma_buf_attachment *attach;
 	struct sg_table *table;
@@ -244,6 +246,7 @@ static void *msm_audio_ion_map_kernel(struct dma_buf *dma_buf)
 	int rc = 0;
 	void *addr = NULL;
 	struct msm_audio_alloc_data *alloc_data = NULL;
+	struct iosys_map map;
 
 	rc = dma_buf_begin_cpu_access(dma_buf, DMA_BIDIRECTIONAL);
 	if (rc) {
@@ -251,7 +254,9 @@ static void *msm_audio_ion_map_kernel(struct dma_buf *dma_buf)
 		goto exit;
 	}
 
-	addr = dma_buf_vmap(dma_buf);
+	rc = dma_buf_vmap(dma_buf, &map);
+	if (!rc)
+		addr = map.vaddr;
 	if (!addr) {
 		pr_err("%s: kernel mapping of dma_buf failed\n",
 		       __func__);
@@ -267,6 +272,7 @@ static void *msm_audio_ion_map_kernel(struct dma_buf *dma_buf)
 			    list) {
 		if (alloc_data->dma_buf == dma_buf) {
 			alloc_data->vaddr = addr;
+			alloc_data->map = map;
 			break;
 		}
 	}
@@ -282,6 +288,7 @@ static int msm_audio_ion_unmap_kernel(struct dma_buf *dma_buf)
 	void *vaddr = NULL;
 	struct msm_audio_alloc_data *alloc_data = NULL;
 	struct device *cb_dev = msm_audio_ion_data.cb_dev;
+	struct iosys_map map;
 
 	/*
 	 * TBD: remove the below section once new API
@@ -292,6 +299,7 @@ static int msm_audio_ion_unmap_kernel(struct dma_buf *dma_buf)
 			    list) {
 		if (alloc_data->dma_buf == dma_buf) {
 			vaddr = alloc_data->vaddr;
+			map = alloc_data->map;
 			break;
 		}
 	}
@@ -305,7 +313,7 @@ static int msm_audio_ion_unmap_kernel(struct dma_buf *dma_buf)
 		goto err;
 	}
 
-	dma_buf_vunmap(dma_buf, vaddr);
+	dma_buf_vunmap(dma_buf, &map);
 
 	rc = dma_buf_end_cpu_access(dma_buf, DMA_BIDIRECTIONAL);
 	if (rc) {
