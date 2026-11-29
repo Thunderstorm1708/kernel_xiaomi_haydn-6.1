@@ -1100,6 +1100,9 @@ int sde_connector_register_custom_event(struct sde_kms *kms,
  */
 int sde_connector_pre_kickoff(struct drm_connector *connector);
 
+/* haydn: raise fod_ui once a FOD HBM frame is out */
+void sde_connector_fod_post_kickoff(struct drm_connector *connector);
+
 /**
  * sde_connector_prepare_commit - trigger commit time feature programming
  * @connector: Pointer to drm connector object
