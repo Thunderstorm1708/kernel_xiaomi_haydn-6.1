@@ -8521,7 +8521,7 @@ static int __iw_set_pno(struct net_device *dev,
 		return ret;
 
 	vdev = wlan_objmgr_get_vdev_by_macaddr_from_pdev(hdd_ctx->pdev,
-							 dev->dev_addr,
+							 (uint8_t *)dev->dev_addr,
 							 WLAN_OSIF_ID);
 	if (!vdev) {
 		hdd_err("vdev object is NULL");

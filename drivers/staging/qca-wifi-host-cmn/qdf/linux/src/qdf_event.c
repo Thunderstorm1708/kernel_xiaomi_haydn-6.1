@@ -388,10 +388,11 @@ qdf_export_symbol(qdf_event_list_destroy);
 
 QDF_STATUS qdf_exit_thread(QDF_STATUS status)
 {
+	/* 6.1: do_exit() is not exported; callers are kthreads */
 	if (status == QDF_STATUS_SUCCESS)
-		do_exit(0);
+		kthread_complete_and_exit(NULL, 0);
 	else
-		do_exit(SIGKILL);
+		kthread_complete_and_exit(NULL, SIGKILL);
 
 	return QDF_STATUS_SUCCESS;
 }

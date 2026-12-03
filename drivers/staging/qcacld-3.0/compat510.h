@@ -24,4 +24,21 @@
 #endif
 #define pm_qos_add_notifier(cls, nb) ((void)(nb), 0)
 #define pm_qos_remove_notifier(cls, nb) ((void)(nb), 0)
+
+/* ---- 6.1 ---- */
+#include <linux/panic_notifier.h>
+#include <linux/netdevice.h>
+#include <linux/proc_fs.h>
+#include <linux/kthread.h>
+
+#define netif_rx_ni(skb) netif_rx(skb)
+/* napi_gro_receive() stopped returning GRO_DROP in 5.12 */
+#ifndef GRO_DROP
+#define GRO_DROP ((gro_result_t)-1)
+#endif
+#define PDE_DATA(inode) pde_data(inode)
+#ifndef PCI_DMA_FROMDEVICE
+#define PCI_DMA_FROMDEVICE DMA_FROM_DEVICE
+#endif
+#define complete_and_exit(comp, code) kthread_complete_and_exit(comp, code)
 #endif

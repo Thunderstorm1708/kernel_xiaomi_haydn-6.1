@@ -2610,6 +2610,10 @@ INCS +=		$(COEX_CORE_INC)
 ccflags-y += $(INCS)
 # 5.10 port
 ccflags-y += -include $(WLAN_ROOT)/compat510.h -Wno-tautological-overlap-compare -Wno-macro-redefined
+# 6.1 / clang 18: keep the 5.10 diagnostics for this vendor code. Its
+# switch fallthroughs are unannotated, and qdf casts callbacks taking a
+# pointer to ones taking an unsigned long (same ABI; kCFI is off).
+ccflags-y += -Wno-implicit-fallthrough -Wno-cast-function-type $(call cc-option,-Wno-cast-function-type-strict)
 
 cppflags-y +=	-DANI_OS_TYPE_ANDROID=6 \
 		-Wall\
