@@ -549,6 +549,21 @@ static void clk_alpha_pll_hwfsm_disable(struct clk_hw *hw)
 	wait_for_pll_disable(pll);
 }
 
+/*
+ * The *_pll_configure() helpers run from the clock controller probe before
+ * the clocks are registered, when clk_hw_get_name() would dereference a
+ * NULL clk_core (haydn 6.1: the bootloader leaves the display PLL on for
+ * the splash, so "PLL is already enabled" oopsed in disp_cc_lahaina_probe).
+ */
+static const char *alpha_pll_name(struct clk_alpha_pll *pll)
+{
+	struct clk_hw *hw = &pll->clkr.hw;
+
+	if (hw->core)
+		return clk_hw_get_name(hw);
+	return hw->init && hw->init->name ? hw->init->name : "alpha";
+}
+
 static int pll_is_enabled(struct clk_hw *hw, u32 mask)
 {
 	int ret;
@@ -2131,7 +2146,7 @@ int clk_lucid_5lpe_pll_configure(struct clk_alpha_pll *pll,
 		return ret;
 	else if (ret) {
 		pr_warn("%s PLL is already enabled\n",
-				clk_hw_get_name(&pll->clkr.hw));
+				alpha_pll_name(pll));
 		return 0;
 	}
 
@@ -3075,7 +3090,7 @@ static int clk_zonda_5lpe_pll_enable(struct clk_hw *hw)
 		return ret;
 	else if (ret) {
 		pr_warn("%s PLL is already enabled\n",
-				clk_hw_get_name(&pll->clkr.hw));
+				alpha_pll_name(pll));
 		return 0;
 	}
 
@@ -3611,7 +3626,7 @@ static int _alpha_pll_lucid_evo_enable(struct clk_hw *hw)
 	if (ret < 0) {
 		return ret;
 	} else if (ret) {
-		pr_warn("%s PLL is already enabled\n", clk_hw_get_name(&pll->clkr.hw));
+		pr_warn("%s PLL is already enabled\n", alpha_pll_name(pll));
 		return 0;
 	}
 
