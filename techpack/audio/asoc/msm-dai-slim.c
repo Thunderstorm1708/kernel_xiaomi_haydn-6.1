@@ -410,6 +410,8 @@ static void msm_dai_slim_shutdown(struct snd_pcm_substream *stream,
 }
 
 static const struct snd_soc_component_driver msm_dai_slim_component = {
+	/* 6.1 flipped the default: keep the msm-5.x DAI names */
+	.legacy_dai_naming = 1,
 	.name		= "msm-dai-slim-cmpnt",
 };
 

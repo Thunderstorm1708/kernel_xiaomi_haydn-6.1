@@ -10727,6 +10727,8 @@ static void tavil_soc_codec_remove(struct snd_soc_component *component)
 }
 
 static const struct snd_soc_component_driver soc_codec_dev_tavil = {
+	/* 6.1 flipped the default: keep the msm-5.x DAI names */
+	.legacy_dai_naming = 1,
 	.name = DRV_NAME,
 	.probe = tavil_soc_codec_probe,
 	.remove = tavil_soc_codec_remove,

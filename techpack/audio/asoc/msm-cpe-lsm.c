@@ -3300,6 +3300,8 @@ static const struct snd_pcm_ops msm_cpe_lsm_ops = {
 };
 
 static struct snd_soc_component_driver msm_soc_cpe_component = {
+	/* 6.1 flipped the default: keep the msm-5.x DAI names */
+	.legacy_dai_naming = 1,
 	.name = DRV_NAME,
 	.ops = &msm_cpe_lsm_ops,
 	.probe = msm_asoc_cpe_lsm_probe,

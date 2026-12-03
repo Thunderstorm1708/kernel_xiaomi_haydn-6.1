@@ -5748,6 +5748,8 @@ static struct snd_compr_ops msm_compr_ops = {
 };
 
 static struct snd_soc_component_driver msm_soc_component = {
+	/* 6.1 flipped the default: keep the msm-5.x DAI names */
+	.legacy_dai_naming = 1,
 	.name		= DRV_NAME,
 	.probe		= msm_compr_probe,
 	.compr_ops	= &msm_compr_ops,

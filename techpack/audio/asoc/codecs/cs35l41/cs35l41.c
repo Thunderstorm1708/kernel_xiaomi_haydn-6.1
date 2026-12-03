@@ -2200,6 +2200,8 @@ static struct snd_soc_dai_driver cs35l41_dai[] = {
 };
 
 static struct snd_soc_component_driver soc_component_dev_cs35l41 = {
+	/* 6.1 flipped the default: keep the msm-5.x DAI names */
+	.legacy_dai_naming = 1,
 	.probe = cs35l41_component_probe,
 	.remove = cs35l41_component_remove,
 

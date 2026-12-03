@@ -222,6 +222,8 @@ static struct snd_soc_dai_driver msm_dai_stub_host_playback_rx_dai[] = {
 };
 
 static const struct snd_soc_component_driver msm_dai_stub_component = {
+	/* 6.1 flipped the default: keep the msm-5.x DAI names */
+	.legacy_dai_naming = 1,
 	.name		= "msm-dai-stub-dev",
 };
 

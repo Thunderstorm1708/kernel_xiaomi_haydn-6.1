@@ -1372,6 +1372,8 @@ static void wsa881x_remove(struct snd_soc_component *component)
 }
 
 static const struct snd_soc_component_driver soc_codec_dev_wsa881x = {
+	/* 6.1 flipped the default: keep the msm-5.x DAI names */
+	.legacy_dai_naming = 1,
 	.name = "wsa-codec",
 	.probe = wsa881x_probe,
 	.remove = wsa881x_remove,

@@ -2068,6 +2068,8 @@ static void cs35l45_component_remove(struct snd_soc_component *component)
 }
 
 static const struct snd_soc_component_driver cs35l45_component = {
+	/* 6.1 flipped the default: keep the msm-5.x DAI names */
+	.legacy_dai_naming = 1,
 	.probe = cs35l45_component_probe,
 	.remove = cs35l45_component_remove,
 	.set_sysclk = cs35l45_component_set_sysclk,
