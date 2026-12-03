@@ -874,6 +874,16 @@ static int __init qcom_lpm_governor_init(void)
 		goto cluster_init_fail;
 
 	ret = cpuidle_register_governor(&lpm_governor);
+	if (ret == -ENODEV) {
+		/*
+		 * cpuidle is off (cpuidle.off=1): nothing to govern. Load
+		 * anyway; first-stage init reboots on any failed module.
+		 */
+		pr_info("qcom-lpm: cpuidle disabled, governor not registered\n");
+		qcom_cluster_lpm_governor_deinit();
+		remove_global_sysfs_nodes();
+		return 0;
+	}
 	if (ret)
 		goto cpuidle_reg_fail;
 
