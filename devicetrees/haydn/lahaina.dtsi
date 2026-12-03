@@ -4655,10 +4655,14 @@
 		};
 	};
 
+	/*
+	 * msm-5.4 PIL node, kept for reference: no qcom,pil-tz-generic driver
+	 * on 6.1, msm_cvp loads evass itself (CVP_MDT_ENABLED, pas-id 26)
+	 */
 	qcom,evass@abb0000 {
 		compatible = "qcom,pil-tz-generic";
 		reg = <0xabb0000 0x2000>;
-		status = "ok";
+		status = "disabled";
 		qcom,pas-id = <26>;
 		qcom,firmware-name = "evass";
 

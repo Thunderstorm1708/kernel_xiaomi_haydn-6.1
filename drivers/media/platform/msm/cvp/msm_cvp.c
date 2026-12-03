@@ -646,7 +646,7 @@ wait:
 exit:
 	dprintk(CVP_SYNX, "%s exit\n", current->comm);
 	cvp_put_inst(inst);
-	do_exit(rc);
+	kthread_complete_and_exit(NULL, rc);
 }
 
 static int msm_cvp_session_process_hfi_fence(struct msm_cvp_inst *inst,
@@ -1326,6 +1326,7 @@ static int msm_cvp_session_ctrl(struct msm_cvp_inst *inst,
 		break;
 	case SESSION_CREATE:
 		rc = msm_cvp_session_create(inst);
+		fallthrough;
 	case SESSION_DELETE:
 		break;
 	case SESSION_INFO:
