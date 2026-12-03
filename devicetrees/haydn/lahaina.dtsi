@@ -2780,6 +2780,8 @@
 	qcom-mem-buf {
 		compatible = "qcom,mem-buf";
 		qcom,mem-buf-capabilities = "supplier";
+		/* 6.1 mem-buf needs the local VM id (HLOS = 3) */
+		qcom,vmid = <3>;
 	};
 
 	qcom,chd {
