@@ -627,6 +627,15 @@ int thermal_zone_bind_cooling_device(struct thermal_zone_device *tz,
 	/* lower default 0, upper default max_state */
 	lower = lower == THERMAL_NO_LIMIT ? 0 : lower;
 	upper = upper == THERMAL_NO_LIMIT ? cdev->max_state : upper;
+	/*
+	 * QTI device trees (lahaina) use THERMAL_MAX_LIMIT (THERMAL_NO_LIMIT
+	 * - 1) for "the cooling device's highest state"; without this every
+	 * such map failed with -EINVAL ("Failed to bind ... : -22").
+	 */
+	if (lower == THERMAL_NO_LIMIT - 1)
+		lower = cdev->max_state;
+	if (upper == THERMAL_NO_LIMIT - 1)
+		upper = cdev->max_state;
 
 	if (lower > upper || upper > cdev->max_state)
 		return -EINVAL;
