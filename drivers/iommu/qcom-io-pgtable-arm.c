@@ -1239,9 +1239,13 @@ arm_64_lpae_alloc_pgtable_s1(struct io_pgtable_cfg *cfg, void *cookie)
 		else
 			tcr->irgn = ARM_LPAE_TCR_RGN_WBWA;
 		tcr->orgn = ARM_LPAE_TCR_RGN_WBWA;
-		if (WARN_ON(cfg->quirks & (IO_PGTABLE_QUIRK_ARM_OUTER_WBWA |
-					   IO_PGTABLE_QUIRK_QCOM_USE_LLC_NWA)))
-			goto out_free_data;
+		/*
+		 * A coherent walk is already outer WBWA; msm-5.x ignored the
+		 * LLC quirks here. Drop them instead of failing the domain
+		 * (lahaina vidc asks for "LLC" on the coherent apps SMMU).
+		 */
+		cfg->quirks &= ~(IO_PGTABLE_QUIRK_ARM_OUTER_WBWA |
+				 IO_PGTABLE_QUIRK_QCOM_USE_LLC_NWA);
 	} else {
 		tcr->sh = ARM_LPAE_TCR_SH_OS;
 		tcr->irgn = ARM_LPAE_TCR_RGN_NC;
