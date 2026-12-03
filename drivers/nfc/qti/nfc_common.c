@@ -927,6 +927,7 @@ int nfcc_hw_check(struct nfc_dev *nfc_dev)
 	switch (nfc_state) {
 	case NFC_STATE_FW_TEARED:
 		pr_warn("%s: - NFCC FW Teared State\n", __func__);
+		fallthrough;
 	case NFC_STATE_FW_DWL:
 	case NFC_STATE_NCI:
 		break;
