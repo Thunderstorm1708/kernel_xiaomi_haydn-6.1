@@ -1363,14 +1363,26 @@ int cam_soc_util_get_dt_properties(struct cam_hw_soc_info *soc_info)
 			soc_info->dev_name);
 		rc = 0;
 	} else {
-		soc_info->irq_line =
-			platform_get_resource_byname(soc_info->pdev,
-			IORESOURCE_IRQ, soc_info->irq_name);
-		if (!soc_info->irq_line) {
+		/*
+		 * 6.1 no longer puts DT interrupts into the platform
+		 * resources, so build the irq resource the camera code uses.
+		 */
+		int irq = platform_get_irq_byname(soc_info->pdev,
+			soc_info->irq_name);
+
+		if (irq < 0) {
 			CAM_ERR(CAM_UTIL, "no irq resource");
-			rc = -ENODEV;
+			rc = (irq == -EPROBE_DEFER) ? irq : -ENODEV;
 			return rc;
 		}
+		soc_info->irq_line = devm_kzalloc(&soc_info->pdev->dev,
+			sizeof(*soc_info->irq_line), GFP_KERNEL);
+		if (!soc_info->irq_line)
+			return -ENOMEM;
+		soc_info->irq_line->start = irq;
+		soc_info->irq_line->end = irq;
+		soc_info->irq_line->flags = IORESOURCE_IRQ;
+		soc_info->irq_line->name = soc_info->irq_name;
 	}
 
 	rc = of_property_read_string_index(of_node, "compatible", 0,
