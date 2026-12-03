@@ -3826,6 +3826,8 @@ static snd_pcm_sframes_t msm_pcm_delay_blk(struct snd_pcm_substream *substream,
 #endif /* CONFIG_AUDIO_QGKI */
 
 static struct snd_soc_component_driver msm_soc_component = {
+	/* 6.1 flipped the default: keep the msm-5.x DAI names */
+	.legacy_dai_naming = 1,
 	.name		= DRV_NAME,
 	.ops		= &msm_pcm_ops,
 	.pcm_new	= msm_asoc_pcm_new,

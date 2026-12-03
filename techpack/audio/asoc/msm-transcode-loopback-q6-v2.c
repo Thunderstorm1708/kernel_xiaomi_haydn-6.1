@@ -1668,6 +1668,8 @@ static void msm_transcode_loopback_remove(struct snd_soc_component *component)
 }
 
 static struct snd_soc_component_driver msm_soc_component = {
+	/* 6.1 flipped the default: keep the msm-5.x DAI names */
+	.legacy_dai_naming = 1,
 	.name		= DRV_NAME,
 	.probe		= msm_transcode_loopback_probe,
 	.compr_ops	= &msm_transcode_loopback_ops,

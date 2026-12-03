@@ -29,6 +29,8 @@ static const struct snd_pcm_ops msm_pcm_hostless_ops = {
 };
 
 static struct snd_soc_component_driver msm_soc_hostless_component = {
+	/* 6.1 flipped the default: keep the msm-5.x DAI names */
+	.legacy_dai_naming = 1,
 	.name		= DRV_NAME,
 	.ops		= &msm_pcm_hostless_ops,
 };

@@ -79,6 +79,8 @@ static struct snd_soc_dai_ops msm_fe_Multimedia_dai_ops = {
 };
 
 static const struct snd_soc_component_driver msm_fe_dai_component = {
+	/* 6.1 flipped the default: keep the msm-5.x DAI names */
+	.legacy_dai_naming = 1,
 	.name		= "msm-dai-fe",
 };
 
