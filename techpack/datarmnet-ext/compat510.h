@@ -23,4 +23,8 @@ typedef time64_t time_t;
 /* 5.10: no WALT core isolation API; treat every CPU as available */
 #define cpu_isolated(cpu) 0
 #endif
+/* 6.1: cpu hotplug lock and netif_rx() renames */
+#define get_online_cpus() cpus_read_lock()
+#define put_online_cpus() cpus_read_unlock()
+#define netif_rx_ni(skb) netif_rx(skb)
 #endif

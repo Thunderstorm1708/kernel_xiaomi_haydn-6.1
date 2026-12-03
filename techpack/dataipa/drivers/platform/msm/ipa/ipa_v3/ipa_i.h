@@ -2174,6 +2174,7 @@ struct ipa3_context {
 	atomic_t is_ssr;
 	bool deepsleep;
 	void *subsystem_get_retval;
+	u32 pas_id;	/* haydn 6.1: PAS id of the loaded ipa_fws image */
 	struct IpaHwOffloadStatsAllocCmdData_t
 		gsi_info[IPA_HW_PROTOCOL_MAX];
 	bool ipa_wan_skb_page;

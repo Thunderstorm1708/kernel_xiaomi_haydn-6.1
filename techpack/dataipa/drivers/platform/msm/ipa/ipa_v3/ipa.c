@@ -31,6 +31,9 @@
 #include <soc/qcom/subsystem_restart.h>
 #include <linux/soc/qcom/smem.h>
 #include <linux/qcom_scm.h>
+#include <linux/soc/qcom/mdt_loader.h>
+#include <linux/of_address.h>
+#include <linux/firmware.h>
 #include <asm/cacheflush.h>
 #include <linux/soc/qcom/smem_state.h>
 #include <linux/of_irq.h>
@@ -43,6 +46,7 @@
 #include <linux/delay.h>
 #include <linux/wait.h>
 #include <linux/suspend.h>
+#include <linux/panic_notifier.h>
 
 #ifdef CONFIG_ARM64
 
@@ -59,6 +63,12 @@
 
 #include <linux/qcom-iommu-util.h>
 #include "ipa_i.h"
+
+/*
+ * haydn: 6.1 GKI has HIBERNATION on, 5.10 had it off and the 5.10
+ * ipa_fmwk has no deepsleep/hibernate hooks: keep the 5.10 behaviour
+ */
+#define IPA_HAYDN_HIBERNATION 0
 #include "ipa_rm_i.h"
 #include "ipahal.h"
 #include "ipahal_fltrt.h"
@@ -127,7 +137,7 @@ static void ipa_gsi_notify_cb(struct gsi_per_notify *notify);
 static int ipa3_attach_to_smmu(void);
 static int ipa3_alloc_pkt_init(void);
 
-#if IS_ENABLED(CONFIG_DEEPSLEEP) || IS_ENABLED(CONFIG_HIBERNATION)
+#if IS_ENABLED(CONFIG_DEEPSLEEP) || IPA_HAYDN_HIBERNATION
 static void ipa3_deepsleep_resume(void);
 static void ipa3_deepsleep_suspend(void);
 #endif
@@ -470,7 +480,7 @@ EXPORT_SYMBOL(ipa_smmu_free_sgt);
 static int ipa_pm_notify(struct notifier_block *b, unsigned long event, void *p)
 {
 	IPADBG("Entry\n");
-#if IS_ENABLED(CONFIG_DEEPSLEEP) || IS_ENABLED(CONFIG_HIBERNATION)
+#if IS_ENABLED(CONFIG_DEEPSLEEP) || IPA_HAYDN_HIBERNATION
 	switch (event) {
 		case PM_POST_SUSPEND:
 			if (mem_sleep_current == PM_SUSPEND_MEM && ipa3_ctx->deepsleep) {
@@ -500,7 +510,7 @@ static struct notifier_block ipa_pm_notifier = {
 
 static const struct dev_pm_ops ipa_pm_ops = {
 	.suspend_late = ipa3_ap_suspend,
-#if IS_ENABLED(CONFIG_HIBERNATION)
+#if IPA_HAYDN_HIBERNATION
 	.freeze_late = ipa3_ap_freeze,
 #endif
 	.resume_early = ipa3_ap_resume,
@@ -6773,7 +6783,7 @@ static int ipa3_post_init(const struct ipa3_plat_drv_res *resource_p,
 		ipa3_register_to_fmwk();
 	}
 
-#if IS_ENABLED(CONFIG_DEEPSLEEP) || IS_ENABLED(CONFIG_HIBERNATION)
+#if IS_ENABLED(CONFIG_DEEPSLEEP) || IPA_HAYDN_HIBERNATION
 	if (!ipa3_is_ready())
 		ipa_fmwk_deepsleep_exit_ipa();
 #endif
@@ -6877,29 +6887,94 @@ static int ipa3_manual_load_ipa_fws(void)
 	return 0;
 }
 
+/*
+ * haydn 6.1: no msm-5.4 PIL (subsystem_get() is a stub). Load the image
+ * like the 6.1 dataipa does: qcom_mdt_load() into the carve-out and TZ
+ * PAS auth. The IPA node lists, per image, firmware-names /
+ * memory-regions / pas-ids (lahaina: ipa_fws, pil_ipa_gsi_mem, 0xf, from
+ * the qcom,ipa_fws PIL node).
+ */
 static int ipa3_pil_load_ipa_fws(const char *sub_sys)
 {
+	struct device *dev = &ipa3_ctx->master_pdev->dev;
+	const struct firmware *fw = NULL;
+	struct device_node *node;
+	struct resource res;
+	char fw_name[32];
+	void *virt;
+	int ret, index;
+	u32 pas_id;
 
-	IPADBG("PIL FW loading process initiated sub_sys=%s\n",
-		sub_sys);
+	IPADBG("FW loading process initiated sub_sys=%s\n", sub_sys);
 
-	ipa3_ctx->subsystem_get_retval = subsystem_get(sub_sys);
-	if (IS_ERR_OR_NULL(ipa3_ctx->subsystem_get_retval)) {
-		IPAERR("Unable to PIL load FW for sub_sys=%s\n", sub_sys);
+	index = of_property_match_string(dev->of_node, "firmware-names",
+					 sub_sys);
+	if (index < 0) {
+		IPAERR("no firmware-names entry for %s\n", sub_sys);
 		return -EINVAL;
 	}
 
-	IPADBG("PIL FW loading process is complete sub_sys=%s\n", sub_sys);
-	return 0;
+	node = of_parse_phandle(dev->of_node, "memory-regions", index);
+	if (!node) {
+		IPAERR("no memory-regions entry for %s\n", sub_sys);
+		return -EINVAL;
+	}
+	ret = of_address_to_resource(node, 0, &res);
+	of_node_put(node);
+	if (ret) {
+		IPAERR("bad memory region for %s, %d\n", sub_sys, ret);
+		return ret;
+	}
+
+	ret = of_property_read_u32_index(dev->of_node, "pas-ids", index,
+					 &pas_id);
+	if (ret) {
+		IPAERR("no pas-ids entry for %s, %d\n", sub_sys, ret);
+		return ret;
+	}
+
+	scnprintf(fw_name, sizeof(fw_name), "%s.mdt", sub_sys);
+	ret = request_firmware(&fw, fw_name, dev);
+	if (ret) {
+		scnprintf(fw_name, sizeof(fw_name), "%s.mbn", sub_sys);
+		ret = request_firmware(&fw, fw_name, dev);
+	}
+	if (ret) {
+		IPAERR("request_firmware(%s) failed, %d\n", sub_sys, ret);
+		return ret;
+	}
+
+	virt = memremap(res.start, resource_size(&res), MEMREMAP_WC);
+	if (!virt) {
+		ret = -ENOMEM;
+		goto out;
+	}
+
+	ret = qcom_mdt_load(dev, fw, fw_name, pas_id, virt, res.start,
+			    resource_size(&res), NULL);
+	if (ret)
+		IPAERR("qcom_mdt_load(%s) failed, %d\n", fw_name, ret);
+	else if ((ret = qcom_scm_pas_auth_and_reset(pas_id)))
+		IPAERR("PAS auth of %s failed, %d\n", fw_name, ret);
+	memunmap(virt);
+	if (!ret) {
+		ipa3_ctx->pas_id = pas_id;
+		IPADBG("FW loading process is complete sub_sys=%s\n",
+			sub_sys);
+	}
+out:
+	release_firmware(fw);
+	return ret;
 }
 
-#if IS_ENABLED(CONFIG_DEEPSLEEP) || IS_ENABLED(CONFIG_HIBERNATION)
+#if IS_ENABLED(CONFIG_DEEPSLEEP) || IPA_HAYDN_HIBERNATION
 static int ipa3_pil_unload_ipa_fws(void)
 {
 	IPADBG("PIL FW unloading process initiated sub_sys\n");
 
-	if (ipa3_ctx->subsystem_get_retval)
-		subsystem_put(ipa3_ctx->subsystem_get_retval);
+	if (ipa3_ctx->pas_id)
+		qcom_scm_pas_shutdown(ipa3_ctx->pas_id);
+	ipa3_ctx->pas_id = 0;
 
 	IPADBG("PIL FW unloading process is complete sub_sys\n");
 	return 0;
@@ -7268,7 +7343,8 @@ static inline void ipa3_enable_napi_netdev(void)
 	if (ipa3_ctx->lan_rx_napi_enable || ipa3_ctx->tx_napi_enable) {
 		init_dummy_netdev(&ipa3_ctx->generic_ndev);
 		if(ipa3_ctx->lan_rx_napi_enable) {
-			netif_napi_add(&ipa3_ctx->generic_ndev, &ipa3_ctx->napi_lan_rx,
+			netif_napi_add_weight(&ipa3_ctx->generic_ndev,
+					&ipa3_ctx->napi_lan_rx,
 					ipa3_lan_poll, NAPI_WEIGHT);
 		}
 	}
@@ -8854,6 +8930,24 @@ static int get_ipa_dts_configuration(struct platform_device *pdev,
 	return 0;
 }
 
+/*
+ * 6.1: no iommu_domain_get_attr(); the S1 bypass / fastmap settings
+ * (qcom,iommu-dma in DT) come from the qcom mapping configuration
+ */
+static void ipa3_get_cb_mapping_cfg(struct iommu_domain *domain,
+	int *bypass, int *fast)
+{
+	int cfg = qcom_iommu_get_mappings_configuration(domain);
+
+	if (cfg < 0) {
+		IPAERR("no iommu mapping configuration, %d\n", cfg);
+		return;
+	}
+	*bypass = !!(cfg & QCOM_IOMMU_MAPPING_CONF_S1_BYPASS);
+	if (fast)
+		*fast = !!(cfg & QCOM_IOMMU_MAPPING_CONF_FAST);
+}
+
 static int ipa_smmu_wlan_cb_probe(struct device *dev)
 {
 	struct ipa_smmu_cb_ctx *cb = ipa3_get_smmu_ctx(IPA_SMMU_CB_WLAN);
@@ -8909,8 +9003,7 @@ static int ipa_smmu_wlan_cb_probe(struct device *dev)
 	 * checks to see if they've been set in dtsi.  If so, the logic
 	 * further below acts accordingly...
 	 */
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_S1_BYPASS, &bypass);
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_FAST, &fast);
+	ipa3_get_cb_mapping_cfg(cb->iommu_domain, &bypass, &fast);
 
 	IPADBG(
 	  "WLAN CB PROBE dev=%pK DOMAIN ATTRS bypass=%d fast=%d\n",
@@ -9019,8 +9112,7 @@ static int ipa_smmu_uc_cb_probe(struct device *dev)
 	 * checks to see if they've been set in dtsi.  If so, the logic
 	 * further below acts accordingly...
 	 */
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_S1_BYPASS, &bypass);
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_FAST, &fast);
+	ipa3_get_cb_mapping_cfg(cb->iommu_domain, &bypass, &fast);
 
 	IPADBG("UC CB PROBE dev=%pK DOMAIN ATTRS bypass=%d fast=%d\n",
 		   dev, bypass, fast);
@@ -9136,8 +9228,7 @@ static int ipa_smmu_ap_cb_probe(struct device *dev)
 	 * checks to see if they've been set in dtsi.  If so, the logic
 	 * further below acts accordingly...
 	 */
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_S1_BYPASS, &bypass);
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_FAST, &fast);
+	ipa3_get_cb_mapping_cfg(cb->iommu_domain, &bypass, &fast);
 
 	IPADBG("AP CB PROBE dev=%pK DOMAIN ATTRS bypass=%d fast=%d\n",
 		   dev, bypass, fast);
@@ -9265,7 +9356,7 @@ static int ipa_smmu_11ad_cb_probe(struct device *dev)
 	IPADBG("11AD CB PROBE dev=%pK va_start=0x%x va_size=0x%x\n",
 		   dev, cb->va_start, cb->va_size);
 
-	iommu_domain_get_attr(cb->iommu_domain, DOMAIN_ATTR_S1_BYPASS, &bypass);
+	ipa3_get_cb_mapping_cfg(cb->iommu_domain, &bypass, NULL);
 
 	IPADBG("11AD CB PROBE dev=%pK DOMAIN ATTRS bypass=%d\n",
 		   dev, bypass);
@@ -9680,7 +9771,7 @@ int ipa3_ap_suspend(struct device *dev)
 	return 0;
 }
 
-#if IS_ENABLED(CONFIG_HIBERNATION)
+#if IPA_HAYDN_HIBERNATION
 /**
  * ipa3_ap_freeze() - hibernate freeze callback for runtime_pm
  * @dev: pointer to device
@@ -9746,7 +9837,7 @@ bool ipa3_get_lan_rx_napi(void)
 }
 
 
-#if IS_ENABLED(CONFIG_DEEPSLEEP) || IS_ENABLED(CONFIG_HIBERNATION)
+#if IS_ENABLED(CONFIG_DEEPSLEEP) || IPA_HAYDN_HIBERNATION
 static void ipa3_deepsleep_suspend(void)
 {
 	IPADBG("Entry\n");

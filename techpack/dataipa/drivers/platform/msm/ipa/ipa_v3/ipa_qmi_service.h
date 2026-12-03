@@ -22,7 +22,7 @@
 #define MAX_NUM_QMI_RULE_CACHE 10
 #define MAX_NUM_QMI_MPM_AGGR_CACHE 3
 #define DEV_NAME "ipa-wan"
-#define SUBSYS_LOCAL_MODEM "modem"
+#define SUBSYS_LOCAL_MODEM "mpss"	/* 6.1 remoteproc SSR name */
 #define SUBSYS_REMOTE_MODEM "esoc0"
 
 

@@ -4520,8 +4520,13 @@
 		qcom,ipa-napi-enable;
 	};
 
+	/*
+	 * msm-5.4 PIL node, kept for reference: no qcom,pil-tz-generic driver
+	 * on 6.1, IPA loads ipa_fws itself (firmware-names below)
+	 */
 	qcom,ipa_fws {
 		compatible = "qcom,pil-tz-generic";
+		status = "disabled";
 		qcom,pas-id = <0xf>;
 		qcom,firmware-name = "ipa_fws";
 		qcom,pil-force-shutdown;
@@ -4540,6 +4545,10 @@
 			<0 432 IRQ_TYPE_LEVEL_HIGH>;
 		interrupt-names = "ipa-irq", "gsi-irq";
 		qcom,ipa-hw-ver = <19>; /* IPA core version = IPAv4.9 */
+		/* 6.1: the GSI firmware the driver loads (was the PIL node) */
+		firmware-names = "ipa_fws";
+		memory-regions = <&pil_ipa_gsi_mem>;
+		pas-ids = <0xf>;
 		qcom,ipa-hw-mode = <0>;
 		qcom,platform-type = <1>; /* MSM platform */
 		qcom,ee = <0>;
