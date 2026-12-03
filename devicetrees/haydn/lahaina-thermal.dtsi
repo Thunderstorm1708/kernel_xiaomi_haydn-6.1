@@ -57,8 +57,13 @@
 	ddr_cdev: qcom,ddr-cdev {
 		compatible = "qcom,ddr-cooling-device";
 		#cooling-cells = <2>;
-		qcom,ddr-freq = <0>,
-				<1720000>,
+		/*
+		 * The 6.1 driver reads qcom,freq-table (it adds the 0 entry
+		 * itself) and qcom,bus-width; qcom,ddr-freq is the 5.4 name
+		 * and left ddr_cdev failing with "No DDR frequency entries".
+		 */
+		qcom,bus-width = <1>;
+		qcom,freq-table = <1720000>,
 				<2086000>,
 				<2597000>,
 				<2929000>,
