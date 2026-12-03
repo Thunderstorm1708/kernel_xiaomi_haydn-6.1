@@ -29,6 +29,15 @@
 #include "kgsl_trace.h"
 #include "kgsl_util.h"
 
+/* haydn diag: step trace (the phone resets inside GPU probe) */
+#if IS_ENABLED(CONFIG_HAYDN_BOOTLOG)
+#include <linux/delay.h>
+#define HKGSL(fmt, ...) do { pr_info("haydn-kgsl: " fmt "\n", ##__VA_ARGS__); mdelay(30); } while (0)
+#else
+#define HKGSL(fmt, ...) do { } while (0)
+#endif
+
+
 #define ARC_VOTE_GET_PRI(_v) ((_v) & 0xFF)
 #define ARC_VOTE_GET_SEC(_v) (((_v) >> 8) & 0xFF)
 #define ARC_VOTE_GET_VLVL(_v) (((_v) >> 16) & 0xFFFF)
@@ -2946,15 +2955,18 @@ int a6xx_gmu_probe(struct kgsl_device *device,
 	a6xx_gmu_rdpm_probe(gmu, device);
 
 	/* Set up GMU regulators */
+	HKGSL("a6xx_gmu_probe: kgsl_pwrctrl_probe_regulators");
 	ret = kgsl_pwrctrl_probe_regulators(device, pdev);
 	if (ret)
 		return ret;
 
+	HKGSL("a6xx_gmu_probe: a6xx_gmu_clk_probe");
 	ret = a6xx_gmu_clk_probe(adreno_dev);
 	if (ret < 0)
 		return ret;
 
 	/* Set up GMU IOMMU and shared memory with GMU */
+	HKGSL("a6xx_gmu_probe: a6xx_gmu_iommu_init");
 	ret = a6xx_gmu_iommu_init(gmu);
 	if (ret)
 		goto error;
@@ -2968,11 +2980,13 @@ int a6xx_gmu_probe(struct kgsl_device *device,
 	}
 
 	/* Map and reserve GMU CSRs registers */
+	HKGSL("a6xx_gmu_probe: a6xx_gmu_reg_probe");
 	ret = a6xx_gmu_reg_probe(adreno_dev);
 	if (ret)
 		goto error;
 
 	/* Populates RPMh configurations */
+	HKGSL("a6xx_gmu_probe: a6xx_build_rpmh_tables");
 	ret = a6xx_build_rpmh_tables(adreno_dev);
 	if (ret)
 		goto error;

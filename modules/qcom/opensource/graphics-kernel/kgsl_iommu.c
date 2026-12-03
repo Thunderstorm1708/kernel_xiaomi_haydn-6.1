@@ -27,6 +27,15 @@
 #include "kgsl_sharedmem.h"
 #include "kgsl_trace.h"
 
+/* haydn diag: step trace (the phone resets inside GPU probe) */
+#if IS_ENABLED(CONFIG_HAYDN_BOOTLOG)
+#include <linux/delay.h>
+#define HKGSL(fmt, ...) do { pr_info("haydn-kgsl: " fmt "\n", ##__VA_ARGS__); mdelay(30); } while (0)
+#else
+#define HKGSL(fmt, ...) do { } while (0)
+#endif
+
+
 #define KGSL_IOMMU_SPLIT_TABLE_BASE 0x0001ff8000000000ULL
 
 #define KGSL_IOMMU_IDR1_OFFSET 0x24
@@ -2409,6 +2418,7 @@ static int iommu_probe_user_context(struct kgsl_device *device,
 	struct kgsl_iommu_pt *pt;
 	int ret;
 
+	HKGSL("iommu_probe_user_context: kgsl_iommu_setup_context");
 	ret = kgsl_iommu_setup_context(mmu, node, &iommu->user_context,
 		"gfx3d_user", kgsl_iommu_default_fault_handler);
 	if (ret)
@@ -2428,6 +2438,7 @@ static int iommu_probe_user_context(struct kgsl_device *device,
 		dev_err(&iommu->user_context.pdev->dev,
 				"Unable to create device link to gpu device\n");
 
+	HKGSL("iommu_probe_user_context: kgsl_iommu_setup_context");
 	ret = kgsl_iommu_setup_context(mmu, node, &iommu->lpac_context,
 	       "gfx3d_lpac", kgsl_iommu_lpac_fault_handler);
 	/* LPAC is optional, ignore setup failures in absence of LPAC feature */
@@ -2453,12 +2464,14 @@ static int iommu_probe_user_context(struct kgsl_device *device,
 	/* Enable TTBR0 on the default and LPAC contexts */
 	kgsl_iommu_set_ttbr0(&iommu->user_context, mmu, &pt->info.cfg);
 
+	HKGSL("iommu_probe_user_context: kgsl_set_smmu_aperture");
 	ret = kgsl_set_smmu_aperture(device, &iommu->user_context);
 	if (ret)
 		goto err;
 
 	kgsl_iommu_set_ttbr0(&iommu->lpac_context, mmu, &pt->info.cfg);
 
+	HKGSL("iommu_probe_user_context: kgsl_set_smmu_lpac_aperture");
 	ret = kgsl_set_smmu_lpac_aperture(device, &iommu->lpac_context);
 	if (ret < 0) {
 		kgsl_iommu_detach_context(&iommu->lpac_context);
@@ -2494,6 +2507,7 @@ static int iommu_probe_secure_context(struct kgsl_device *device,
 		return -ENOENT;
 
 	pdev = of_find_device_by_node(node);
+	HKGSL("iommu_probe_secure_context: of_dma_configure");
 	ret = of_dma_configure(&pdev->dev, node, true);
 	of_node_put(node);
 
@@ -2512,6 +2526,7 @@ static int iommu_probe_secure_context(struct kgsl_device *device,
 		return -ENODEV;
 	}
 
+	HKGSL("iommu_probe_secure_context: qcom_iommu_set_secure_vmid");
 	ret = qcom_iommu_set_secure_vmid(context->domain, secure_vmid);
 	if (ret) {
 		dev_err(&device->pdev->dev, "Unable to set the secure VMID: %d\n", ret);
@@ -2524,6 +2539,7 @@ static int iommu_probe_secure_context(struct kgsl_device *device,
 
 	_enable_gpuhtw_llc(mmu, context->domain);
 
+	HKGSL("iommu_probe_secure_context: iommu_attach_device");
 	ret = iommu_attach_device(context->domain, &context->pdev->dev);
 	if (ret) {
 		iommu_domain_free(context->domain);
@@ -2544,6 +2560,7 @@ static int iommu_probe_secure_context(struct kgsl_device *device,
 		return context->cb_num;
 	}
 
+	HKGSL("iommu_probe_secure_context: kgsl_iommu_secure_pagetable");
 	mmu->securepagetable = kgsl_iommu_secure_pagetable(mmu);
 
 	if (IS_ERR(mmu->securepagetable))
@@ -2610,6 +2627,7 @@ int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 		}
 	}
 
+	HKGSL("kgsl_iommu_bind: of_property_read_u32_array");
 	ret = of_property_read_u32_array(node, "reg", val, 2);
 	if (ret) {
 		dev_err(&device->pdev->dev,
@@ -2658,16 +2676,20 @@ int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 	kgsl_iommu_check_config(mmu, node);
 
 	/* Probe the default pagetable */
+	HKGSL("kgsl_iommu_bind: iommu_probe_user_context");
 	ret = iommu_probe_user_context(device, node);
 	if (ret)
 		goto err;
 
 	/* Probe the secure pagetable (this is optional) */
 	iommu_probe_secure_context(device, node);
+	HKGSL("kgsl_iommu_bind: secure context done, mapping globals");
 
 	/* Map any globals that might have been created early */
 	list_for_each_entry(md, &device->globals, node) {
 
+		HKGSL("kgsl_iommu_bind: map global %s secure %d", md->name ? md->name : "?",
+		      !!(md->memdesc.flags & KGSL_MEMFLAGS_SECURE));
 		if (md->memdesc.flags & KGSL_MEMFLAGS_SECURE) {
 			if (IS_ERR_OR_NULL(mmu->securepagetable))
 				continue;
@@ -2684,6 +2706,7 @@ int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 		device->qdss_desc = kgsl_allocate_global_fixed(device,
 					"qcom,gpu-qdss-stm", "gpu-qdss");
 
+	HKGSL("kgsl_iommu_bind: kgsl_allocate_global_fixed");
 	device->qtimer_desc = kgsl_allocate_global_fixed(device,
 		"qcom,gpu-timer", "gpu-qtimer");
 
@@ -2705,6 +2728,7 @@ int kgsl_iommu_bind(struct kgsl_device *device, struct platform_device *pdev)
 	if (!kgsl_vbo_zero_page)
 		clear_bit(KGSL_MMU_SUPPORT_VBO, &mmu->features);
 
+	HKGSL("kgsl_iommu_bind: done");
 	return 0;
 
 err:

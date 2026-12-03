@@ -39,6 +39,15 @@
 /* Include the master list of GPU cores that are supported */
 #include "adreno-gpulist.h"
 
+/* haydn diag: step trace (the phone resets inside GPU probe) */
+#if IS_ENABLED(CONFIG_HAYDN_BOOTLOG)
+#include <linux/delay.h>
+#define HKGSL(fmt, ...) do { pr_info("haydn-kgsl: " fmt "\n", ##__VA_ARGS__); mdelay(30); } while (0)
+#else
+#define HKGSL(fmt, ...) do { } while (0)
+#endif
+
+
 static void adreno_unbind(struct device *dev);
 static void adreno_input_work(struct work_struct *work);
 static int adreno_soft_reset(struct kgsl_device *device);
@@ -1278,6 +1287,7 @@ int adreno_device_probe(struct platform_device *pdev,
 
 	adreno_update_soc_hw_revision_quirks(adreno_dev, pdev);
 
+	HKGSL("adreno_device_probe: adreno_read_speed_bin");
 	status = adreno_read_speed_bin(pdev);
 	if (status < 0)
 		goto err;
@@ -1286,14 +1296,17 @@ int adreno_device_probe(struct platform_device *pdev,
 
 	adreno_read_soc_code(device);
 
+	HKGSL("adreno_device_probe: adreno_of_get_power");
 	status = adreno_of_get_power(adreno_dev, pdev);
 	if (status)
 		goto err;
 
+	HKGSL("adreno_device_probe: kgsl_bus_init");
 	status = kgsl_bus_init(device, pdev);
 	if (status)
 		goto err;
 
+	HKGSL("adreno_device_probe: kgsl_regmap_init");
 	status = kgsl_regmap_init(pdev, &device->regmap, "kgsl_3d0_reg_memory",
 		&adreno_regmap_ops, device);
 	if (status)
@@ -1333,6 +1346,7 @@ int adreno_device_probe(struct platform_device *pdev,
 		ADRENO_FEATURE(adreno_dev, ADRENO_CONTENT_PROTECTION));
 
 	/* Probe the LLCC - this could return -EPROBE_DEFER */
+	HKGSL("adreno_device_probe: adreno_probe_llcc");
 	status = adreno_probe_llcc(adreno_dev, pdev);
 	if (status)
 		goto err_bus_close;
@@ -1354,10 +1368,12 @@ int adreno_device_probe(struct platform_device *pdev,
 		kgsl_mmu_set_feature(device, KGSL_MMU_FORCE_LLCC_NWA);
 
 	 /* Bind the components before doing the KGSL platform probe. */
+	HKGSL("adreno_device_probe: component_bind_all");
 	status = component_bind_all(dev, NULL);
 	if (status)
 		goto err_remove_llcc;
 
+	HKGSL("adreno_device_probe: adreno_irq_setup");
 	status = adreno_irq_setup(pdev, adreno_dev);
 	if (status < 0)
 		goto err_unbind;
@@ -1370,6 +1386,7 @@ int adreno_device_probe(struct platform_device *pdev,
 	device->freq_limiter_irq_clear =
 		devm_reset_control_get(&pdev->dev, "freq_limiter_irq_clear");
 
+	HKGSL("adreno_device_probe: kgsl_device_platform_probe");
 	status = kgsl_device_platform_probe(device);
 	if (status)
 		goto err_unbind;
@@ -1392,6 +1409,7 @@ int adreno_device_probe(struct platform_device *pdev,
 	device->memstore = kgsl_allocate_global(device,
 		KGSL_MEMSTORE_SIZE, 0, 0, priv, "memstore");
 
+	HKGSL("adreno_device_probe: PTR_ERR_OR_ZERO");
 	status = PTR_ERR_OR_ZERO(device->memstore);
 	if (status) {
 		trace_array_put(device->fence_trace_array);
