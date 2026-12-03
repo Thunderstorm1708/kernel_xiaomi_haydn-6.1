@@ -1010,7 +1010,14 @@ static int msm_vidc_setup_context_bank(struct msm_vidc_platform_resources *res,
 		goto remove_cb;
 	}
 
-	 cb->domain = iommu_get_domain_for_dev(cb->dev);
+	cb->domain = iommu_get_domain_for_dev(cb->dev);
+	if (IS_ERR_OR_NULL(cb->domain)) {
+		/* no IOMMU attached: fail the probe instead of oopsing later */
+		d_vpr_e("%s: no iommu domain for %s\n", __func__,
+			dev_name(cb->dev));
+		rc = -ENODEV;
+		goto remove_cb;
+	}
 
 	 /*
 	  * When memory is fragmented, below configuration increases the
