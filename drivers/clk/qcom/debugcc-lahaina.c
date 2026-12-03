@@ -901,20 +901,24 @@ static int clk_debug_lahaina_probe(struct platform_device *pdev)
 		}
 	}
 
+	/*
+	 * 6.1 clk-debug only accepts muxes added to its list, which
+	 * devm_clk_register_debug_mux() does (as on kalama). Plain
+	 * devm_clk_register() made clk_debug_measure_register() fail.
+	 */
 	for (i = 0; i < ARRAY_SIZE(mux_list); i++) {
-		clk = devm_clk_register(&pdev->dev, &mux_list[i].mux->hw);
-		if (IS_ERR(clk)) {
+		ret = devm_clk_register_debug_mux(&pdev->dev, mux_list[i].mux);
+		if (ret) {
 			dev_err(&pdev->dev, "Unable to register %s, err:(%d)\n",
-				clk_hw_get_name(&mux_list[i].mux->hw),
-				PTR_ERR(clk));
-			return PTR_ERR(clk);
+				clk_hw_get_name(&mux_list[i].mux->hw), ret);
+			return ret;
 		}
 	}
 
 	for (i = 0; i < ARRAY_SIZE(debugcc_lahaina_hws); i++) {
 		clk = devm_clk_register(&pdev->dev, debugcc_lahaina_hws[i]);
 		if (IS_ERR(clk)) {
-			dev_err(&pdev->dev, "Unable to register %s, err:(%d)\n",
+			dev_err(&pdev->dev, "Unable to register %s, err:(%ld)\n",
 				clk_hw_get_name(debugcc_lahaina_hws[i]),
 				PTR_ERR(clk));
 			return PTR_ERR(clk);
