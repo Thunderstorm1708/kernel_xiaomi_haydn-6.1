@@ -106,6 +106,15 @@ jobs:
           # normal boot: every module, in kernel build order (deps come first anyway)
           while read -r m; do b=$(basename "$m"); [ -f "$V/$b" ] && echo "$b"; done < out/modules.order | awk '!s[$0]++' > "$V"/modules.load
           for k in "$V"/*.ko; do b=$(basename $k); grep -qx "$b" "$V"/modules.load || echo "$b" >> "$V"/modules.load; done
+          # bring-up: no display driver in vendor_boot for now, so the panel
+          # keeps scanning out the splash with the earlycon=haydnfb log on it
+          # until the boot dies (msm_drm blanked it ~0.3 s after /init)
+          drop=$(grep -E '(^|[ /])msm_drm\.ko( |$)' "$F"/modules.dep | cut -d: -f1 | xargs -rn1 basename | sort -u)
+          for b in msm_drm.ko $drop; do
+            rm -f "$V/$b"; sed -i "/^$b\$/d" "$V"/modules.load
+            sed -i "\#/lib/modules/$b:#d" "$V"/modules.dep
+            echo "left out of vendor_boot: $b"
+          done
           # recovery: the full set too; check that the haydn
           # BOOT_KERNEL_MODULES are there (q6_pdr_dlkm is not built on 6.1:
           # the audio notifier uses the remoteproc SSR notifier only)
