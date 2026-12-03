@@ -48,6 +48,20 @@
 
 #include "arm-smmu.h"
 
+/*
+ * haydn diag: the phone resets while the apps SMMU probes and the screen
+ * log lags behind. Print each step and give the on-screen console time to
+ * draw it before the next hardware access.
+ */
+#if IS_ENABLED(CONFIG_HAYDN_BOOTLOG)
+#define HSTEP(d, fmt, ...) do {						\
+	dev_info(d, "haydn-smmu: " fmt "\n", ##__VA_ARGS__);		\
+	mdelay(25);							\
+} while (0)
+#else
+#define HSTEP(d, fmt, ...) do { } while (0)
+#endif
+
 #include "../../dma-iommu.h"
 #include "../../iommu-logger.h"
 #include "../../qcom-dma-iommu-generic.h"
@@ -2055,6 +2069,7 @@ static int arm_smmu_attach_dev(struct iommu_domain *domain, struct device *dev)
 	struct arm_smmu_device *smmu;
 	int ret;
 
+	HSTEP(dev, "attach domain type 0x%x", domain->type);
 	if (!fwspec || fwspec->ops != &arm_smmu_ops.iommu_ops) {
 		dev_err(dev, "cannot attach to SMMU, is it on the same bus?\n");
 		return -ENXIO;
@@ -2424,6 +2439,9 @@ static struct iommu_device *arm_smmu_probe_device(struct device *dev)
 	struct iommu_fwspec *fwspec = dev_iommu_fwspec_get(dev);
 	int i, ret;
 
+	HSTEP(dev, "probe master: %u sid(s), first 0x%x",
+	      fwspec ? fwspec->num_ids : 0,
+	      fwspec && fwspec->num_ids ? fwspec->ids[0] : 0);
 	if (using_legacy_binding) {
 		ret = arm_smmu_register_legacy_master(dev, &smmu);
 
@@ -3073,18 +3091,29 @@ static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 					      smr & ~ARM_SMMU_SMR_VALID);
 		}
 
+		HSTEP(smmu->dev, "boot SMR %u: id 0x%x mask 0x%x s2cr 0x%x", i,
+		      smrs.id, smrs.mask,
+		      arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_S2CR(i)));
 		for (index = 0; index < num_handoff_smrs; index++) {
 
 			if (!handoff_smrs[index].valid)
 				continue;
 
-			/* smrs is subset of handoff_smrs */
-			if ((handoff_smrs[index].mask & smrs.mask) == smrs.mask &&
-			    !((handoff_smrs[index].id ^ smrs.id) & ~handoff_smrs[index].mask)) {
+			/*
+			 * smrs is subset of handoff_smrs, or (the msm-5.10
+			 * rule the lahaina DT was written for) the bootloader
+			 * SMR covers the listed id: haydn lists exact ids
+			 * (mask 0) while the bootloader programs masked SMRs,
+			 * so the subset test alone never matched and the
+			 * splash stream was not handed off.
+			 */
+			if (((handoff_smrs[index].mask & smrs.mask) == smrs.mask &&
+			     !((handoff_smrs[index].id ^ smrs.id) & ~handoff_smrs[index].mask)) ||
+			    ((handoff_smrs[index].mask & smrs.mask) == handoff_smrs[index].mask &&
+			     !((handoff_smrs[index].id ^ smrs.id) & ~smrs.mask))) {
 
-				dev_dbg(smmu->dev,
-					"handoff-smrs match idx %d, id, 0x%x, mask 0x%x\n",
-					i, smrs.id, smrs.mask);
+				HSTEP(smmu->dev, "handoff match SMR %d id 0x%x mask 0x%x",
+				      i, smrs.id, smrs.mask);
 
 				s2cr = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_S2CR(i));
 
@@ -3624,9 +3653,13 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 	if (err)
 		return err;
 
+	HSTEP(dev, "powered on, cfg probe");
 	err = arm_smmu_device_cfg_probe(smmu);
 	if (err)
 		goto out_power_off;
+	HSTEP(dev, "cfg done: %u SMRs, %u CBs, %d ctx irqs",
+	      smmu->num_mapping_groups, smmu->num_context_banks,
+	      smmu->num_context_irqs);
 
 	if (smmu->version == ARM_SMMU_V2) {
 		if (smmu->num_context_banks > smmu->num_context_irqs) {
@@ -3668,9 +3701,11 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 		goto out_power_off;
 	}
 	smmu->phys_addr = res->start;
+	HSTEP(dev, "irqs ok, handoff");
 	err = arm_smmu_handoff_cbs(smmu);
 	if (err)
 		goto out_power_off;
+	HSTEP(dev, "handoff done, register iommu (probes all masters)");
 
 	err = iommu_device_sysfs_add(&smmu->iommu, smmu->dev, NULL,
 				     "smmu.%pa", &smmu->ioaddr);
@@ -3691,13 +3726,16 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 	}
 
 	platform_set_drvdata(pdev, smmu);
+	HSTEP(dev, "registered, device reset");
 
 	/* Check for RMRs and install bypass SMRs if any */
 	arm_smmu_rmr_install_bypass_smr(smmu);
 
 	arm_smmu_device_reset(smmu);
+	HSTEP(dev, "reset done, smr mask test");
 	arm_smmu_test_smr_masks(smmu);
 	arm_smmu_interrupt_selftest(smmu);
+	HSTEP(dev, "probe done");
 
 	/*
 	 * We want to avoid touching dev->power.lock in fastpaths unless
