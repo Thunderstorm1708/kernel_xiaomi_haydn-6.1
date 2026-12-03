@@ -106,6 +106,18 @@ jobs:
           # normal boot: every module, in kernel build order (deps come first anyway)
           while read -r m; do b=$(basename "$m"); [ -f "$V/$b" ] && echo "$b"; done < out/modules.order | awk '!s[$0]++' > "$V"/modules.load
           for k in "$V"/*.ko; do b=$(basename $k); grep -qx "$b" "$V"/modules.load || echo "$b" >> "$V"/modules.load; done
+          # qrtr first: every QMI client (remoteproc sysmon, memshare, cooling
+          # devices) creates an AF_QIPCRTR socket when it probes. 5.10 had
+          # QRTR built in; on 6.1 it is a module (it needs qcom_ipc_logging)
+          # and net/ sorts after drivers/, so the ADSP/CDSP remoteprocs
+          # failed "to initialize qmi handle" and were released. modprobe
+          # loads its deps first.
+          for b in qrtr.ko; do
+            grep -qx "$b" "$V"/modules.load || { echo "::error::$b not built"; exit 1; }
+            sed -i "/^$b\$/d" "$V"/modules.load
+            sed -i "1i $b" "$V"/modules.load
+          done
+          head -2 "$V"/modules.load
           # bring-up: no display driver in vendor_boot for now, so the panel
           # keeps scanning out the splash with the earlycon=haydnfb log on it
           # until the boot dies (msm_drm blanked it ~0.3 s after /init)
