@@ -3,6 +3,7 @@
  * Copyright (c) 2017-2020, The Linux Foundation. All rights reserved.
  */
 
+#include <soc/qcom/of_common.h>
 #include <linux/slab.h>
 #include <linux/of.h>
 #include <linux/debugfs.h>

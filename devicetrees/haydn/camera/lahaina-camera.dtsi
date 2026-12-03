@@ -450,7 +450,12 @@
 				<&apps_smmu 0x2020 0x400>,
 				<&apps_smmu 0x2420 0x400>;
 			cam-smmu-label = "icp";
-			qcom,iommu-dma-addr-pool = <0x10c00000 0xee300000>;
+			/*
+			 * 6.1 has no iommu_dma_reserve_iova(): leave the
+			 * iova-region-discard hole out of the pool here
+			 */
+			qcom,iommu-dma-addr-pool = <0x10c00000 0xcf300000
+						    0xe0200000 0x1ed00000>;
 			iova-region-discard = <0xdff00000 0x300000>;
 			dma-coherent-hint-cached;
 			icp_iova_mem_map: iova-mem-map {
