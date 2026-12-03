@@ -21,6 +21,7 @@
  * DOC: defines driver functions interfacing with linux kernel
  */
 
+/* 6.1: the per-link station capabilities are in link_sta_params */
 #include <qdf_list.h>
 #include <qdf_status.h>
 #include <linux/wireless.h>
@@ -298,13 +299,13 @@ static void
 wlan_cfg80211_tdls_extract_6ghz_params(struct tdls_update_peer_params *req_info,
 				       struct station_parameters *params)
 {
-	if (!params->he_6ghz_capa) {
+	if (!params->link_sta_params.he_6ghz_capa) {
 		osif_debug("6 Ghz he_capa not present");
 		return;
 	}
 
-	qdf_mem_copy(&req_info->he_6ghz_cap, params->he_6ghz_capa,
-		     sizeof(params->he_6ghz_capa));
+	qdf_mem_copy(&req_info->he_6ghz_cap, params->link_sta_params.he_6ghz_capa,
+		     sizeof(params->link_sta_params.he_6ghz_capa));
 }
 #else
 static void
@@ -319,22 +320,22 @@ static void
 wlan_cfg80211_tdls_extract_he_params(struct tdls_update_peer_params *req_info,
 				     struct station_parameters *params)
 {
-	if (params->he_capa_len < MIN_TDLS_HE_CAP_LEN) {
+	if (params->link_sta_params.he_capa_len < MIN_TDLS_HE_CAP_LEN) {
 		osif_debug("he_capa_len %d less than MIN_TDLS_HE_CAP_LEN",
-			   params->he_capa_len);
+			   params->link_sta_params.he_capa_len);
 		return;
 	}
 
-	if (!params->he_capa) {
+	if (!params->link_sta_params.he_capa) {
 		osif_debug("he_capa not present");
 		return;
 	}
 
-	req_info->he_cap_len = params->he_capa_len;
+	req_info->he_cap_len = params->link_sta_params.he_capa_len;
 	if (req_info->he_cap_len > MAX_TDLS_HE_CAP_LEN)
 		req_info->he_cap_len = MAX_TDLS_HE_CAP_LEN;
 
-	qdf_mem_copy(&req_info->he_cap, params->he_capa,
+	qdf_mem_copy(&req_info->he_cap, params->link_sta_params.he_capa,
 		     req_info->he_cap_len);
 
 	wlan_cfg80211_tdls_extract_6ghz_params(req_info, params);
@@ -389,13 +390,13 @@ wlan_cfg80211_tdls_extract_params(struct tdls_update_peer_params *req_info,
 		qdf_mem_copy(req_info->extn_capability, params->ext_capab,
 			     sizeof(req_info->extn_capability));
 
-	if (params->ht_capa) {
+	if (params->link_sta_params.ht_capa) {
 		req_info->htcap_present = 1;
-		qdf_mem_copy(&req_info->ht_cap, params->ht_capa,
+		qdf_mem_copy(&req_info->ht_cap, params->link_sta_params.ht_capa,
 			     sizeof(struct htcap_cmn_ie));
 	}
 
-	req_info->supported_rates_len = params->supported_rates_len;
+	req_info->supported_rates_len = params->link_sta_params.supported_rates_len;
 
 	/* Note : The Maximum sizeof supported_rates sent by the Supplicant is
 	 * 32. The supported_rates array , for all the structures propogating
@@ -410,7 +411,7 @@ wlan_cfg80211_tdls_extract_params(struct tdls_update_peer_params *req_info,
 
 	if (req_info->supported_rates_len) {
 		qdf_mem_copy(req_info->supported_rates,
-			     params->supported_rates,
+			     params->link_sta_params.supported_rates,
 			     req_info->supported_rates_len);
 		osif_debug("Supported Rates with Length %d",
 			   req_info->supported_rates_len);
@@ -420,13 +421,13 @@ wlan_cfg80211_tdls_extract_params(struct tdls_update_peer_params *req_info,
 				   req_info->supported_rates[i]);
 	}
 
-	if (params->vht_capa) {
+	if (params->link_sta_params.vht_capa) {
 		req_info->vhtcap_present = 1;
-		qdf_mem_copy(&req_info->vht_cap, params->vht_capa,
+		qdf_mem_copy(&req_info->vht_cap, params->link_sta_params.vht_capa,
 			     sizeof(struct vhtcap));
 	}
 
-	if (params->ht_capa || params->vht_capa ||
+	if (params->link_sta_params.ht_capa || params->link_sta_params.vht_capa ||
 	    (params->sta_flags_set & BIT(NL80211_STA_FLAG_WME)))
 		req_info->is_qos_wmm_sta = true;
 	if (params->sta_flags_set & BIT(NL80211_STA_FLAG_MFP)) {
