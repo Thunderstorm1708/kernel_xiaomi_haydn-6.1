@@ -191,7 +191,20 @@ jobs:
           AKEOF
           sed -i 's/^          //' anykernel.sh
           zip -r9 ../haydn-6.1-DIAG-${KREL}-${{ github.run_number }}.zip . -x '.git*'
-          cd ..; unzip -l haydn-6.1-*.zip | tail -3
+          cd ..
+          # boot-isolation variant: same kernel/dtb/dtbo, empty vendor_boot
+          # module set (first stage init then stops, but the kernel log must
+          # show on the splash); tells a too-big vendor ramdisk from a kernel
+          # problem
+          cp -a ak3 ak3-nomods
+          rm -f ak3-nomods/vendor_modules/*
+          for f in modules.load modules.load.recovery modules.dep modules.alias modules.softdep; do
+            : > ak3-nomods/vendor_modules/$f
+          done
+          (cd ak3-nomods && zip -r9 ../haydn-6.1-DIAG-NOMODS-${KREL}-${{ github.run_number }}.zip . -x '.git*')
+          command -v lz4 >/dev/null || sudo apt-get install -y -qq lz4 >/dev/null
+          echo "vendor modules: $(du -sh dist/vendor_modules | cut -f1) raw, $(tar -C dist/vendor_modules -cf - . | lz4 -9 -l -c | wc -c) bytes lz4-legacy"
+          unzip -l haydn-6.1-DIAG-*.zip | tail -3
 
       - uses: actions/upload-artifact@v4
         with:
