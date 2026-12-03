@@ -1453,7 +1453,11 @@ static struct clk_rcg2 cam_cc_sleep_clk_src = {
 	.hid_width = 5,
 	.parent_map = cam_cc_parent_map_6,
 	.freq_tbl = ftbl_cam_cc_sleep_clk_src,
-	.enable_safe_config = true,
+	/*
+	 * No safe (CXO) parking here: mux 0 of this RCG is the 32 kHz sleep
+	 * clock, not CXO, so the safe-config recalc reported 19.2 MHz while
+	 * unprepared and the vdd vote failed against the 32 kHz Fmax.
+	 */
 	.flags = HW_CLK_CTRL_MODE,
 	.clkr.hw.init = &(struct clk_init_data){
 		.name = "cam_cc_sleep_clk_src",
