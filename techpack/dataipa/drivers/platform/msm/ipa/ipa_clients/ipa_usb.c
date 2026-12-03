@@ -943,8 +943,7 @@ static bool ipa3_usb_check_chan_params(struct ipa_usb_xdci_chan_params *params)
 	IPA_USB_DBG_LOW("depcmd_hi_addr = %x\n",
 		params->xfer_scratch.depcmd_hi_addr);
 
-	if (params->client >= IPA_CLIENT_MAX  ||
-		params->teth_prot < 0 ||
+	if (params->teth_prot < 0 ||
 		params->teth_prot >= IPA_USB_MAX_TETH_PROT_SIZE ||
 		params->xfer_ring_len % GSI_CHAN_RE_SIZE_16B ||
 		params->xfer_scratch.const_buffer_size < 1 ||
@@ -954,10 +953,11 @@ static bool ipa3_usb_check_chan_params(struct ipa_usb_xdci_chan_params *params)
 	}
 	switch (params->teth_prot) {
 	case IPA_USB_DIAG:
-		if (!IPA_CLIENT_IS_CONS(params->client)) {
+		if (params->dir != CHAN_DIR_FROM_GSI) {
 			IPA_USB_ERR("DPL supports only DL channel\n");
 			return false;
 		}
+		fallthrough;
 	case IPA_USB_RNDIS:
 	case IPA_USB_ECM:
 		if (ipa3_usb_ctx->teth_prot_ctx[params->teth_prot].state ==
@@ -1093,13 +1093,22 @@ static int ipa3_usb_request_xdci_channel(
 		&ipa3_usb_ctx->teth_prot_ctx[teth_prot].teth_prot_params.ecm;
 
 	memset(&chan_params, 0, sizeof(struct ipa_request_gsi_channel_params));
-	memcpy(&chan_params.ipa_ep_cfg, &params->ipa_ep_cfg,
-		sizeof(struct ipa_ep_cfg));
-	chan_params.client = params->client;
+	/*
+	 * 6.1 ipa_usb.h: f_gsi no longer passes the IPA client and EP
+	 * config; derive them as the 5.10 f_gsi set them (and as the 6.1
+	 * dataipa does): BASIC mode, USB_PROD for UL, USB_CONS (DPL_CONS
+	 * for DIAG) for DL
+	 */
+	chan_params.ipa_ep_cfg.mode.mode = IPA_BASIC;
+	if (params->dir == CHAN_DIR_TO_GSI)
+		chan_params.client = IPA_CLIENT_USB_PROD;
+	else
+		chan_params.client = (params->teth_prot == IPA_USB_DIAG) ?
+			IPA_CLIENT_USB_DPL_CONS : IPA_CLIENT_USB_CONS;
 	switch (params->teth_prot) {
 	case IPA_USB_RNDIS:
 		chan_params.priv = rndis_ptr->private;
-		if (params->dir == GSI_CHAN_DIR_FROM_GSI)
+		if (params->dir == CHAN_DIR_FROM_GSI)
 			chan_params.notify = rndis_ptr->ipa_tx_notify;
 		else
 			chan_params.notify = rndis_ptr->ipa_rx_notify;
@@ -1107,7 +1116,7 @@ static int ipa3_usb_request_xdci_channel(
 		break;
 	case IPA_USB_ECM:
 		chan_params.priv = ecm_ptr->private;
-		if (params->dir == GSI_CHAN_DIR_FROM_GSI)
+		if (params->dir == CHAN_DIR_FROM_GSI)
 			chan_params.notify = ecm_ptr->ecm_ipa_tx_dp_notify;
 		else
 			chan_params.notify = ecm_ptr->ecm_ipa_rx_dp_notify;
@@ -1179,7 +1188,8 @@ static int ipa3_usb_request_xdci_channel(
 	chan_params.evt_scratch.xdci.gevntcount_hi_addr =
 		params->gevntcount_hi_addr;
 	chan_params.chan_params.prot = GSI_CHAN_PROT_XDCI;
-	chan_params.chan_params.dir = params->dir;
+	chan_params.chan_params.dir = (params->dir == CHAN_DIR_FROM_GSI) ?
+		GSI_CHAN_DIR_FROM_GSI : GSI_CHAN_DIR_TO_GSI;
 	/* chan_id is set in ipa3_request_gsi_channel() */
 	chan_params.chan_params.re_size = GSI_CHAN_RE_SIZE_16B;
 	chan_params.chan_params.ring_len = params->xfer_ring_len;
@@ -1192,7 +1202,7 @@ static int ipa3_usb_request_xdci_channel(
 		chan_params.chan_params.use_db_eng = GSI_CHAN_DB_MODE;
 	chan_params.chan_params.db_in_bytes = 1;
 	chan_params.chan_params.max_prefetch = GSI_ONE_PREFETCH_SEG;
-	if (params->dir == GSI_CHAN_DIR_FROM_GSI)
+	if (params->dir == CHAN_DIR_FROM_GSI)
 		chan_params.chan_params.low_weight =
 			IPA_USB_DL_CHAN_LOW_WEIGHT;
 	else
@@ -2550,6 +2560,27 @@ bad_params:
 	return result;
 }
 
+/* haydn 6.1: the ipa_usb ops the 6.1 f_gsi expects (linux/ipa_usb.h) */
+static bool ipa_usb_is_teth_prot_connected_internal(
+	enum ipa_usb_teth_prot usb_teth_prot)
+{
+	if (usb_teth_prot < 0 || usb_teth_prot >= IPA_USB_MAX_TETH_PROT_SIZE)
+		return false;
+	return ipa3_usb_ctx && ipa3_usb_ctx->teth_prot_ctx[usb_teth_prot].state
+		== IPA_USB_TETH_PROT_CONNECTED;
+}
+
+static struct ipa_usb_ops usb_ops = {
+	.init_teth_prot = ipa_usb_init_teth_prot_internal,
+	.xdci_connect = ipa_usb_xdci_connect_internal,
+	.xdci_disconnect = ipa_usb_xdci_disconnect_internal,
+	.deinit_teth_prot = ipa_usb_deinit_teth_prot_internal,
+	.xdci_suspend = ipa_usb_xdci_suspend_internal,
+	.xdci_resume = ipa_usb_xdci_resume_internal,
+	.ipa_usb_is_teth_prot_connected =
+		ipa_usb_is_teth_prot_connected_internal,
+};
+
 int ipa3_usb_init(void)
 {
 	int i;
@@ -2612,6 +2643,13 @@ int ipa3_usb_init(void)
 	if (ipa_fmwk_register_ipa_usb(&funcs)) {
 		pr_err("failed to register ipa_usb APIs\n");
 	}
+
+	/* 6.1 f_gsi gets the ipa_usb API as ops once IPA is ready */
+	res = ipa_register_ipa_ready_cb(ipa_ready_callback, (void *)&usb_ops);
+	if (res == -EEXIST)
+		ipa_ready_callback((void *)&usb_ops);
+	else if (res)
+		pr_err("failed to register the USB ops ready cb, %d\n", res);
 
 	pr_info("exit: IPA_USB init success!\n");
 

@@ -1267,11 +1267,11 @@ int ipa3_setup_sys_pipe(struct ipa_sys_connect_params *sys_in, u32 *clnt_hdl)
 	if (IPA_CLIENT_IS_PROD(sys_in->client) &&
 		ipa3_ctx->tx_napi_enable) {
 		if (sys_in->client != IPA_CLIENT_APPS_WAN_PROD) {
-			netif_tx_napi_add(&ipa3_ctx->generic_ndev,
+			netif_napi_add_tx_weight(&ipa3_ctx->generic_ndev,
 			&ep->sys->napi_tx, ipa3_aux_poll_tx_complete,
 			NAPI_TX_WEIGHT);
 		} else {
-			netif_tx_napi_add((struct net_device *)sys_in->priv,
+			netif_napi_add_tx_weight((struct net_device *)sys_in->priv,
 			&ep->sys->napi_tx, ipa3_aux_poll_tx_complete,
 			NAPI_TX_WEIGHT);
 		}

@@ -25,7 +25,16 @@
 #include <linux/debugfs.h>
 #include <net/pkt_sched.h>
 #include <soc/qcom/subsystem_restart.h>
-#include <soc/qcom/subsystem_notif.h>
+#include <linux/remoteproc/qcom_rproc.h>
+
+/*
+ * 6.1: modem SSR events come from the remoteproc SSR notifier
+ * ("mpss"), with the same before/after shutdown/powerup sequence
+ */
+#define SUBSYS_BEFORE_SHUTDOWN	QCOM_SSR_BEFORE_SHUTDOWN
+#define SUBSYS_AFTER_SHUTDOWN	QCOM_SSR_AFTER_SHUTDOWN
+#define SUBSYS_BEFORE_POWERUP	QCOM_SSR_BEFORE_POWERUP
+#define SUBSYS_AFTER_POWERUP	QCOM_SSR_AFTER_POWERUP
 #include "ipa_qmi_service.h"
 #include <linux/rmnet_ipa_fd_ioctl.h>
 #include <linux/ipa.h>
@@ -1413,7 +1422,7 @@ static void apps_ipa_packet_receive_notify(void *priv,
 			if (dev->stats.rx_packets % IPA_WWAN_RX_SOFTIRQ_THRESH
 					== 0) {
 				trace_rmnet_ipa_netifni3(dev->stats.rx_packets);
-				result = netif_rx_ni(skb);
+				result = netif_rx(skb);
 			} else {
 				trace_rmnet_ipa_netifrx3(dev->stats.rx_packets);
 				result = netif_rx(skb);
@@ -2700,7 +2709,7 @@ static int ipa3_wwan_probe(struct platform_device *pdev)
 		dev->hw_features |= NETIF_F_SG;
 
 	if (ipa3_rmnet_res.ipa_napi_enable)
-		netif_napi_add(dev, &(rmnet_ipa3_ctx->wwan_priv->napi),
+		netif_napi_add_weight(dev, &(rmnet_ipa3_ctx->wwan_priv->napi),
 		       ipa3_rmnet_poll, NAPI_WEIGHT);
 	ret = register_netdev(dev);
 	if (ret) {
@@ -5147,7 +5156,7 @@ int ipa3_wwan_init(void)
 	rmnet_ipa_debugfs_init();
 
 	/* Register for Local Modem SSR */
-	ssr_hdl = subsys_notif_register_notifier(SUBSYS_LOCAL_MODEM,
+	ssr_hdl = qcom_register_ssr_notifier(SUBSYS_LOCAL_MODEM,
 		&ipa3_lcl_mdm_ssr_notifier);
 	if (!IS_ERR(ssr_hdl))
 		rmnet_ipa3_ctx->lcl_mdm_subsys_notify_handle = ssr_hdl;
@@ -5159,7 +5168,7 @@ int ipa3_wwan_init(void)
 
 	if (rmnet_ipa3_ctx->ipa_config_is_apq) {
 		/* Register for Remote Modem SSR */
-		ssr_hdl = subsys_notif_register_notifier(SUBSYS_REMOTE_MODEM,
+		ssr_hdl = qcom_register_ssr_notifier(SUBSYS_REMOTE_MODEM,
 			&ipa3_rmt_mdm_ssr_notifier);
 		if (IS_ERR(ssr_hdl)) {
 			rc = PTR_ERR(ssr_hdl);
@@ -5180,14 +5189,14 @@ int ipa3_wwan_init(void)
 
 fail_unreg_rmt_mdm_ssr:
 	if (ipa3_ctx_get_type(PLATFORM_TYPE) == IPA_PLAT_TYPE_APQ) {
-		subsys_notif_unregister_notifier(
+		qcom_unregister_ssr_notifier(
 			rmnet_ipa3_ctx->rmt_mdm_subsys_notify_handle,
 			&ipa3_rmt_mdm_ssr_notifier);
 		rmnet_ipa3_ctx->rmt_mdm_subsys_notify_handle = NULL;
 	}
 fail_unreg_lcl_mdm_ssr:
 	if (rmnet_ipa3_ctx->lcl_mdm_subsys_notify_handle) {
-		subsys_notif_unregister_notifier(
+		qcom_unregister_ssr_notifier(
 			rmnet_ipa3_ctx->lcl_mdm_subsys_notify_handle,
 			&ipa3_lcl_mdm_ssr_notifier);
 		rmnet_ipa3_ctx->lcl_mdm_subsys_notify_handle = NULL;
@@ -5203,7 +5212,7 @@ void ipa3_wwan_cleanup(void)
 
 	platform_driver_unregister(&rmnet_ipa_driver);
 	if (rmnet_ipa3_ctx->lcl_mdm_subsys_notify_handle) {
-		ret = subsys_notif_unregister_notifier(
+		ret = qcom_unregister_ssr_notifier(
 			rmnet_ipa3_ctx->lcl_mdm_subsys_notify_handle,
 			&ipa3_lcl_mdm_ssr_notifier);
 		if (ret)
@@ -5212,7 +5221,7 @@ void ipa3_wwan_cleanup(void)
 			SUBSYS_LOCAL_MODEM, ret);
 	}
 	if (rmnet_ipa3_ctx->rmt_mdm_subsys_notify_handle) {
-		ret = subsys_notif_unregister_notifier(
+		ret = qcom_unregister_ssr_notifier(
 			rmnet_ipa3_ctx->rmt_mdm_subsys_notify_handle,
 			&ipa3_rmt_mdm_ssr_notifier);
 		if (ret)

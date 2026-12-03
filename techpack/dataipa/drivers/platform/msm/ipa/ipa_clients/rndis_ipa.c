@@ -290,9 +290,6 @@ static int rndis_ipa_ep_registers_cfg
 	u32 max_xfer_size_bytes_to_host, u32 mtu,
 	bool deaggr_enable,
 	bool is_vlan_mode);
-static int rndis_ipa_set_device_ethernet_addr
-	(u8 *dev_ethaddr,
-	u8 device_ethaddr[]);
 static enum rndis_ipa_state rndis_ipa_next_state
 	(enum rndis_ipa_state current_state,
 	enum rndis_ipa_operation operation);
@@ -589,8 +586,10 @@ int rndis_ipa_init(struct ipa_usb_init_params *params)
 
 	rndis_ipa_debugfs_init(rndis_ipa_ctx);
 
-	result = rndis_ipa_set_device_ethernet_addr
-		(net->dev_addr, rndis_ipa_ctx->device_ethaddr);
+	result = is_valid_ether_addr(rndis_ipa_ctx->device_ethaddr) ? 0 :
+		-EINVAL;
+	if (!result)
+		eth_hw_addr_set(net, rndis_ipa_ctx->device_ethaddr);
 	if (result) {
 		RNDIS_IPA_ERROR("set device MAC failed\n");
 		goto fail_set_device_ethernet;
@@ -639,7 +638,7 @@ int rndis_ipa_init(struct ipa_usb_init_params *params)
 		rndis_ipa_ctx->netif_rx_function = netif_receive_skb;
 		RNDIS_IPA_DEBUG("LAN RX NAPI enabled = True");
 	} else {
-		rndis_ipa_ctx->netif_rx_function = netif_rx_ni;
+		rndis_ipa_ctx->netif_rx_function = netif_rx;
 		RNDIS_IPA_DEBUG("LAN RX NAPI enabled = False");
 	}
 
@@ -2014,23 +2013,6 @@ static int rndis_ipa_ep_registers_cfg(
 		return result;
 	}
 	RNDIS_IPA_DEBUG("IPA->USB end-point configured\n");
-
-	return 0;
-}
-
-/**
- * rndis_ipa_set_device_ethernet_addr() - set device Ethernet address
- * @dev_ethaddr: device Ethernet address
- *
- * Returns 0 for success, negative otherwise
- */
-static int rndis_ipa_set_device_ethernet_addr(
-	u8 *dev_ethaddr,
-	u8 device_ethaddr[])
-{
-	if (!is_valid_ether_addr(device_ethaddr))
-		return -EINVAL;
-	memcpy(dev_ethaddr, device_ethaddr, ETH_ALEN);
 
 	return 0;
 }

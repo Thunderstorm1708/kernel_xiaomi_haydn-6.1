@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
 
 ifeq ($(CONFIG_ARCH_LAHAINA), y)
-# haydn: built in, as in the 5.4 (QGKI) build (IPA3 is built in)
+# haydn 6.1: modules (GKI), as the qcom drivers they use (scm, qmi,
+# smmu-proxy) are modules here; vendor_boot loads them in first stage
 LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/dataipa.h
-include $(srctree)/techpack/dataipa/config/dataipa_QGKI.conf
+include $(srctree)/techpack/dataipa/config/dataipa_GKI.conf
 endif
 
 ifeq ($(CONFIG_ARCH_HOLI), y)
@@ -67,5 +68,9 @@ ifneq (,$(filter $(CONFIG_IPA3_REGDUMP_IPA_4_1),y m))
 LINUXINCLUDE += -I$(DATAIPADRVTOP)/ipa/ipa_v3/dump/ipa4.1
 endif
 
+# haydn 6.1: the 5.10 built-in IPA framework (exports the ipa_* API the
+# clients link against and forwards it to the registered IPA driver),
+# a module here like the rest of IPA
+obj-$(CONFIG_IPA3) += ipa_fmwk/
 obj-$(CONFIG_GSI) += gsi/
 obj-$(CONFIG_IPA3) += ipa/
