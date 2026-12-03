@@ -91,6 +91,29 @@ Each of these was a real bug on 5.10; check the 6.1 code for the same thing.
 | Build | Result | Notes |
 | --- | --- | --- |
 | #4-#8 (diag) | build OK | base, layout, lahaina DT; stage-2 core pieces below |
+| #34 (diag, 9b7ef2e54) | build + zip OK | first full build with haydn_GKI: 390 modules (62M) in vendor_boot, every recovery first-stage module present |
+
+### Stage 3: device drivers and techpacks (diag, built, not booted yet)
+
+All from haydn 5.10, each as an unchanged import commit plus a 6.1 port
+commit. Vendor UAPI kept at the 5.4/5.10 layout everywhere (the haydn
+vendor HALs are built against it).
+
+| Part | Where | 6.1 notes |
+| --- | --- | --- |
+| Display | modules/.../display-drivers (6.1, lahaina SDE) | Xiaomi mi_disp, doze/FOD, DSI drive strength, 5.4 SDE UAPI layout, QoS LUT DT |
+| Audio | techpack/audio (APR) + AUDIO_QGKI ASoC | SSR via remoteproc notifier + qcom_ssr_last_event() |
+| Video | techpack/video (msm_vidc, iris2) | vpu20_4v loaded by mdt + PAS 9 (no PIL) |
+| Camera | techpack/camera (Spectra) | ICP IOVA discard hole cut out of qcom,iommu-dma-addr-pool; binds to synx |
+| IPA/rmnet | techpack/dataipa (+ ipa_fmwk), datarmnet, datarmnet-ext | modules; ipa_fws by mdt + PAS 0xf; mpss SSR notifier; ipa_usb as the 6.1 f_gsi ipa_usb_ops; 5.10 msm_ipa.h (6.1 dataipa ioctl numbers differ) |
+| CVP, synx | drivers/media/platform/msm/{cvp,synx} | evass by the driver's own mdt + PAS 26 path |
+| WLAN | drivers/staging/qcacld-3.0 (+ host-cmn, fw-api) | cfg80211 link_id wrappers, per-link roam/connect/chandef, link_sta_params |
+| NFC | drivers/nfc/qti (SN1xx, /dev/nq-nci) | module |
+
+Config: USB_BAM, MSM_HSUSB_PHY, POWER_RESET_MSM, CNSS_UTILS, CNSS_QMI_SVC
+are modules (their providers are modules on 6.1; built in they broke the
+vmlinux link or were never linked). The PIL nodes qcom,venus, qcom,evass,
+qcom,ipa_fws are disabled; their drivers load the images themselves.
 
 ### Stage 2 done (diag, compile + DT checked, not booted yet)
 
@@ -153,12 +176,11 @@ Every section of the 5.10 `PORTING-haydn.md` (diag) checked against 6.1.
   bs=1M count=16 | tr -d '\0'` (check both logdump partitions).
 - CI builds the AnyKernel3 zip as on 5.10: Image, dtb, dtbo.img, every module
   in vendor_boot with modules.load in build order.
-- Not in the 6.1 tree yet: `haydn_GKI.config` device drivers (Focaltech,
-  xiaomi_touch, FPC, haptics, Xiaomi charger/BQ2597X, hwid, mi_thermal, IR,
-  CNSS QCA6490, flash LED) and the 5.10 techpacks (display, audio, camera,
-  video, CVP, KGSL). So the first boot can at best reach first-stage init:
-  no panel driver (the splash stays with the log on it), no touch, and
-  recovery (same vendor_boot) has no display or touch either.
+- logcap (logcat crash/error lines and init/zygote/SurfaceFlinger/... tags
+  mirrored into dmesg, so on screen and in logdump) as on 5.10 diag.
+- DRM fbdev emulation off (as on 5.10): the console stays on simplefb; the
+  log is on screen until msm_drm takes over scanout.
+- All haydn device drivers and techpacks are in (table above).
 - First stage init stops on the first module that fails to load; the
   on-screen log and logdump show which one.
 
@@ -166,5 +188,6 @@ Every section of the 5.10 `PORTING-haydn.md` (diag) checked against 6.1.
 
 - `qcom,adc-tm7` nodes -> 6.1 `qcom-spmi-adc-tm5` binding; `qcom,qpnp-revid`.
 - `qcom,cpu-isolate` under cpufreq_hw (thermal).
-- venus/evass/ipa_fws/trustedvm pil nodes: loaded by their own drivers in 6.1.
-- Boot-log diag config; AnyKernel3 packaging.
+- trustedvm PIL node (no lahaina use expected).
+- First boot: check every first-stage module probes (on-screen log /
+  logdump), then remoteproc + firmware loads (venus, evass, ipa_fws).
