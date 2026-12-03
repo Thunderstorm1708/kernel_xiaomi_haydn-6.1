@@ -2424,11 +2424,54 @@ static bool arm_smmu_capable(struct device *dev, enum iommu_cap cap)
 	}
 }
 
-static
-struct arm_smmu_device *arm_smmu_get_by_fwnode(struct fwnode_handle *fwnode)
+/*
+ * SMMUs whose iommu is registered. iommu_device_register() probes masters
+ * already on the bus while arm_smmu_device_probe() is still running, so
+ * the SMMU is not yet bound to the driver and driver_find_device() misses
+ * it: those masters got -ENODEV silently and no iommu group / domain
+ * (msm_vidc "no iommu domain", then the oops in its probe).
+ */
+#define ARM_SMMU_MAX_INSTANCES 8
+static struct arm_smmu_device *arm_smmu_registered[ARM_SMMU_MAX_INSTANCES];
+static DEFINE_SPINLOCK(arm_smmu_registered_lock);
+
+static void arm_smmu_set_registered(struct arm_smmu_device *smmu, bool on)
 {
-	struct device *dev = driver_find_device_by_fwnode(&arm_smmu_driver.driver,
-							  fwnode);
+	int i;
+
+	spin_lock(&arm_smmu_registered_lock);
+	for (i = 0; i < ARM_SMMU_MAX_INSTANCES; i++) {
+		if (on && !arm_smmu_registered[i]) {
+			arm_smmu_registered[i] = smmu;
+			break;
+		}
+		if (!on && arm_smmu_registered[i] == smmu) {
+			arm_smmu_registered[i] = NULL;
+			break;
+		}
+	}
+	spin_unlock(&arm_smmu_registered_lock);
+}
+
+static struct arm_smmu_device *arm_smmu_get_by_fwnode(struct fwnode_handle *fwnode)
+{
+	struct arm_smmu_device *smmu = NULL;
+	struct device *dev;
+	int i;
+
+	spin_lock(&arm_smmu_registered_lock);
+	for (i = 0; i < ARM_SMMU_MAX_INSTANCES; i++) {
+		if (arm_smmu_registered[i] &&
+		    dev_fwnode(arm_smmu_registered[i]->dev) == fwnode) {
+			smmu = arm_smmu_registered[i];
+			break;
+		}
+	}
+	spin_unlock(&arm_smmu_registered_lock);
+	if (smmu)
+		return smmu;
+
+	dev = driver_find_device_by_fwnode(&arm_smmu_driver.driver, fwnode);
 	put_device(dev);
 	return dev ? dev_get_drvdata(dev) : NULL;
 }
@@ -2460,8 +2503,11 @@ static struct iommu_device *arm_smmu_probe_device(struct device *dev)
 			goto out_free;
 	} else if (fwspec && fwspec->ops == &arm_smmu_ops.iommu_ops) {
 		smmu = arm_smmu_get_by_fwnode(fwspec->iommu_fwnode);
-		if (!smmu)
+		if (!smmu) {
+			if (IS_ENABLED(CONFIG_HAYDN_BOOTLOG))
+				dev_err(dev, "haydn-smmu: no SMMU for this master yet\n");
 			return ERR_PTR(-ENODEV);
+		}
 	} else {
 		return ERR_PTR(-ENODEV);
 	}
@@ -3098,9 +3144,10 @@ static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 					      smr & ~ARM_SMMU_SMR_VALID);
 		}
 
-		HSTEP(smmu->dev, "boot SMR %u: id 0x%x mask 0x%x s2cr 0x%x", i,
-		      smrs.id, smrs.mask,
-		      arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_S2CR(i)));
+		if (IS_ENABLED(CONFIG_HAYDN_BOOTLOG))
+			dev_info(smmu->dev, "haydn-smmu: boot SMR %u: id 0x%x mask 0x%x s2cr 0x%x\n",
+				 i, smrs.id, smrs.mask,
+				 arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_S2CR(i)));
 		for (index = 0; index < num_handoff_smrs; index++) {
 
 			if (!handoff_smrs[index].valid)
@@ -3119,8 +3166,9 @@ static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 			    ((handoff_smrs[index].mask & smrs.mask) == handoff_smrs[index].mask &&
 			     !((handoff_smrs[index].id ^ smrs.id) & ~smrs.mask))) {
 
-				HSTEP(smmu->dev, "handoff match SMR %d id 0x%x mask 0x%x",
-				      i, smrs.id, smrs.mask);
+				if (IS_ENABLED(CONFIG_HAYDN_BOOTLOG))
+					dev_info(smmu->dev, "haydn-smmu: handoff match SMR %d id 0x%x mask 0x%x\n",
+						 i, smrs.id, smrs.mask);
 
 				s2cr = arm_smmu_gr0_read(smmu, ARM_SMMU_GR0_S2CR(i));
 
@@ -3726,8 +3774,10 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 		register_trace_android_vh_bus_iommu_probe(arm_smmu_iommu_pcie_device_probe,
 							(void *)&smmu->iommu);
 	#endif
+	arm_smmu_set_registered(smmu, true);
 	err = iommu_device_register(&smmu->iommu, &arm_smmu_ops.iommu_ops, dev);
 	if (err) {
+		arm_smmu_set_registered(smmu, false);
 		dev_err(dev, "Failed to register iommu\n");
 		goto remove_iommu_sysfs_node;
 	}
