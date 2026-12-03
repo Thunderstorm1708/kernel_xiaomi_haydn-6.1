@@ -15,6 +15,14 @@ config HAYDN_EARLY_MARK
 	  stage (kernel entry, setup_arch, mm_init, console_init, rest_init,
 	  /init), to see how far a boot gets before any console. Bring-up only.
 
+config HAYDN_FB_EARLYCON
+	bool "haydn bring-up: kernel log as text on the splash framebuffer"
+	depends on ARM64 && SERIAL_EARLYCON && FONT_SUPPORT
+	help
+	  earlycon=haydnfb draws the kernel log into the XBL splash buffer
+	  from setup_arch on, without fbcon (use with keep_bootcon). Bring-up
+	  only.
+
 config HAYDN_LOGCAP
 	bool "haydn bring-up: mirror Android logd writes into the kernel log"
 	depends on KPROBES && UNIX && PRINTK
