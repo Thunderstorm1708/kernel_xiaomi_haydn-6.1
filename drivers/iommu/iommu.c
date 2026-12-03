@@ -408,7 +408,12 @@ int iommu_probe_device(struct device *dev)
 	 * checked.
 	 */
 	mutex_lock(&group->mutex);
-	iommu_alloc_default_domain(group, dev);
+	ret = iommu_alloc_default_domain(group, dev);
+	if (IS_ENABLED(CONFIG_HAYDN_BOOTLOG) && !group->default_domain)
+		/* haydn: masters left without a domain oops their drivers */
+		dev_err(dev, "haydn-iommu: no default domain (%d), group %d owner %d\n",
+			ret, group->id, !!group->owner);
+	ret = 0;
 
 	/*
 	 * If device joined an existing group which has been claimed, don't
@@ -416,6 +421,9 @@ int iommu_probe_device(struct device *dev)
 	 */
 	if (group->default_domain && !group->owner) {
 		ret = __iommu_attach_device(group->default_domain, dev);
+		if (IS_ENABLED(CONFIG_HAYDN_BOOTLOG) && ret)
+			dev_err(dev, "haydn-iommu: default domain attach failed: %d\n",
+				ret);
 		if (ret) {
 			mutex_unlock(&group->mutex);
 			iommu_group_put(group);
@@ -438,6 +446,8 @@ err_release:
 	iommu_release_device(dev);
 
 err_out:
+	if (IS_ENABLED(CONFIG_HAYDN_BOOTLOG) && dev_iommu_fwspec_get(dev))
+		dev_err(dev, "haydn-iommu: iommu probe failed: %d\n", ret);
 	return ret;
 
 }

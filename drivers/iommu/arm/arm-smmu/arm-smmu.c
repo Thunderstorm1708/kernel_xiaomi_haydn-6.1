@@ -2069,7 +2069,8 @@ static int arm_smmu_attach_dev(struct iommu_domain *domain, struct device *dev)
 	struct arm_smmu_device *smmu;
 	int ret;
 
-	HSTEP(dev, "attach domain type 0x%x", domain->type);
+	if (IS_ENABLED(CONFIG_HAYDN_BOOTLOG))
+		dev_info(dev, "haydn-smmu: attach domain type 0x%x\n", domain->type);
 	if (!fwspec || fwspec->ops != &arm_smmu_ops.iommu_ops) {
 		dev_err(dev, "cannot attach to SMMU, is it on the same bus?\n");
 		return -ENXIO;
@@ -2439,9 +2440,13 @@ static struct iommu_device *arm_smmu_probe_device(struct device *dev)
 	struct iommu_fwspec *fwspec = dev_iommu_fwspec_get(dev);
 	int i, ret;
 
-	HSTEP(dev, "probe master: %u sid(s), first 0x%x",
-	      fwspec ? fwspec->num_ids : 0,
-	      fwspec && fwspec->num_ids ? fwspec->ids[0] : 0);
+	/*
+	 * 6.1 calls this for every device on the bus; only log real masters
+	 * (the 0-SID lines, each with a delay, slowed boot by ~30 s).
+	 */
+	if (IS_ENABLED(CONFIG_HAYDN_BOOTLOG) && fwspec && fwspec->num_ids)
+		dev_info(dev, "haydn-smmu: probe master: %u sid(s), first 0x%x\n",
+			 fwspec->num_ids, fwspec->ids[0]);
 	if (using_legacy_binding) {
 		ret = arm_smmu_register_legacy_master(dev, &smmu);
 
@@ -2507,6 +2512,8 @@ static struct iommu_device *arm_smmu_probe_device(struct device *dev)
 out_cfg_free:
 	kfree(cfg);
 out_free:
+	if (IS_ENABLED(CONFIG_HAYDN_BOOTLOG))
+		dev_err(dev, "haydn-smmu: probe master failed: %d\n", ret);
 	iommu_fwspec_free(dev);
 	return ERR_PTR(ret);
 }
