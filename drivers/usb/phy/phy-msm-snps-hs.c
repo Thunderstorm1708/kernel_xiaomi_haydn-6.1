@@ -1236,7 +1236,8 @@ static int msm_hsphy_probe(struct platform_device *pdev)
 		ret = of_property_read_u32_array(dev->of_node, "qcom,refgen-voltage-level",
 						(u32 *) phy->refgen_levels,
 						ARRAY_SIZE(phy->refgen_levels));
-		if (ret)
+		/* refgen is optional: lahaina's PHY has no refgen-supply */
+		if (ret && of_find_property(dev->of_node, "refgen-supply", NULL))
 			dev_err(dev, "error reading qcom,refgen-voltage-level property\n");
 
 		ret = usb2_get_regulators(phy);
