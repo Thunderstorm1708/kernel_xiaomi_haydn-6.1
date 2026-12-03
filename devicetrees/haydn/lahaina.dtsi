@@ -2784,13 +2784,36 @@
 		qcom,vmid = <3>;
 	};
 
+	/*
+	 * 6.1 msm_performance reads CPU instruction/cycle counts through
+	 * qcom_pmu_lib, which only initialises from this node. Lahaina has
+	 * no CPUCP counter region or AMU events: plain PMU events only.
+	 * Without it: "msm_perf: set_event failed, eventId:0x8 ... -517".
+	 */
+	qcom_pmu: qcom,pmu {
+		compatible = "qcom,pmu";
+		qcom,long-counter;
+		qcom,pmu-events-tbl =
+			< 0x0008 0xFF 0xFF 0xFF >,
+			< 0x0011 0xFF 0xFF 0xFF >;
+	};
+
 	qcom,chd {
 		compatible = "qcom,core-hang-detect";
 		label = "core";
-		qcom,threshold-arr = <0x18000058 0x18010058 0x18020058 0x18030058
-			0x18040058 0x18050058 0x18060058 0x18070058>;
-		qcom,config-arr = <0x18000060 0x18010060 0x18020060 0x18030060
-			0x18040060 0x18050060 0x18060060 0x18070060>;
+		/*
+		 * 6.1 core_hang_detect reads per-CPU <&CPUn threshold config>
+		 * pairs; the msm-5.x threshold-arr/config-arr layout made it
+		 * fail with "Failed to get qcom,chd-percpu-info".
+		 */
+		qcom,chd-percpu-info = <&CPU0 0x18000058 0x18000060>,
+					<&CPU1 0x18010058 0x18010060>,
+					<&CPU2 0x18020058 0x18020060>,
+					<&CPU3 0x18030058 0x18030060>,
+					<&CPU4 0x18040058 0x18040060>,
+					<&CPU5 0x18050058 0x18050060>,
+					<&CPU6 0x18060058 0x18060060>,
+					<&CPU7 0x18070058 0x18070060>;
 	};
 
 	aggre1_noc: interconnect@16e0000 {
