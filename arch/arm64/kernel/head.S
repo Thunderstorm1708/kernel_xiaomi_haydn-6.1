@@ -11,6 +11,7 @@
 
 #include <linux/linkage.h>
 #include <linux/init.h>
+#include <linux/haydn_mark.h>
 #include <linux/pgtable.h>
 
 #include <asm/asm_pointer_auth.h>
@@ -87,6 +88,16 @@
 	 */
 SYM_CODE_START(primary_entry)
 	bl	preserve_boot_args
+#ifdef CONFIG_HAYDN_EARLY_MARK
+	/* haydn bring-up: stage 0 bar (red), MMU off, x0-x2 are free here */
+	mov_q	x0, HAYDN_MARK_FB_BASE + HAYDN_MARK_Y0 * HAYDN_MARK_STRIDE
+	mov_q	x1, (HAYDN_MARK_H * HAYDN_MARK_STRIDE) / 4
+	mov_q	x2, 0xffff0000
+1:	str	w2, [x0], #4
+	subs	x1, x1, #1
+	b.ne	1b
+	dsb	sy
+#endif
 	bl	init_kernel_el			// w0=cpu_boot_mode
 	mov	x20, x0
 	bl	create_idmap

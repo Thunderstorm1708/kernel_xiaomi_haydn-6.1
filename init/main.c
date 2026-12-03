@@ -12,6 +12,7 @@
 
 #define DEBUG		/* Enable initcall_debug */
 
+#include <linux/haydn_mark.h>
 #include <linux/types.h>
 #include <linux/extable.h>
 #include <linux/module.h>
@@ -698,6 +699,7 @@ static __initdata DECLARE_COMPLETION(kthreadd_done);
 
 noinline void __ref rest_init(void)
 {
+	haydn_early_mark(7);
 	struct task_struct *tsk;
 	int pid;
 
@@ -1133,6 +1135,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	sort_main_extable();
 	trap_init();
 	mm_init();
+	haydn_early_mark(5);
 	poking_init();
 	ftrace_init();
 
@@ -1209,6 +1212,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	 * this. But we do want output early, in case something goes wrong.
 	 */
 	console_init();
+	haydn_early_mark(6);
 	if (panic_later)
 		panic("Too many boot %s vars at `%s'", panic_later,
 		      panic_param);
@@ -1648,6 +1652,7 @@ static int __ref kernel_init(void *unused)
 	wait_for_completion(&kthreadd_done);
 
 	kernel_init_freeable();
+	haydn_early_mark(8);
 	/* need to finish all async __init code before freeing the memory */
 	async_synchronize_full();
 
