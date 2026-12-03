@@ -15,7 +15,6 @@
 #include <linux/workqueue.h>
 #include <linux/genalloc.h>
 #include <linux/debugfs.h>
-#include <linux/dma-iommu.h>
 
 #include <soc/qcom/secure_buffer.h>
 
@@ -3644,8 +3643,6 @@ static int cam_smmu_setup_cb(struct cam_context_bank_info *cb,
 	struct device *dev)
 {
 	int rc = 0;
-	int32_t stall_disable = 1;
-	int32_t hupcf = 1;
 
 	if (!cb || !dev) {
 		CAM_ERR(CAM_SMMU, "Error: invalid input params");
@@ -3706,31 +3703,21 @@ static int cam_smmu_setup_cb(struct cam_context_bank_info *cb,
 			goto end;
 		}
 
-		iommu_dma_enable_best_fit_algo(dev);
-
-		if (cb->discard_iova_start)
-			iommu_dma_reserve_iova(dev, cb->discard_iova_start,
-				cb->discard_iova_len);
+		/*
+		 * 6.1: no best-fit / iova reservation API. The qcom IOVA
+		 * allocator takes the ranges from qcom,iommu-dma-addr-pool,
+		 * which leaves the iova-region-discard hole out in DT.
+		 */
 
 		cb->state = CAM_SMMU_ATTACH;
 
-		if (cb->stall_disable) {
-			if (iommu_domain_set_attr(cb->domain,
-				DOMAIN_ATTR_FAULT_MODEL_NO_STALL,
-				&stall_disable) < 0) {
-				CAM_ERR(CAM_SMMU,
-					"Error: failed to set cb stall disable for node: %s",
-					cb->name[0]);
-			}
-
-			if (iommu_domain_set_attr(cb->domain,
-				DOMAIN_ATTR_FAULT_MODEL_HUPCF,
-				&hupcf) < 0) {
-				CAM_ERR(CAM_SMMU,
-					"Error: failed to set attribute HUPCF for node: %s",
-					cb->name[0]);
-			}
-		}
+		if (cb->stall_disable &&
+		    qcom_iommu_set_fault_model(cb->domain,
+				QCOM_IOMMU_FAULT_MODEL_NO_STALL |
+				QCOM_IOMMU_FAULT_MODEL_HUPCF) < 0)
+			CAM_ERR(CAM_SMMU,
+				"Error: failed to set stall disable / HUPCF for node: %s",
+				cb->name[0]);
 	} else {
 		CAM_ERR(CAM_SMMU, "Context bank does not have IO region");
 		rc = -ENODEV;

@@ -7,6 +7,6 @@ TECHPACK ?= y
 # in the environment)
 TARGET_PRODUCT ?= haydn
 export TARGET_PRODUCT
-TECHPACK_DIRS ?= stub audio video
+TECHPACK_DIRS ?= stub audio video camera
 
 obj-$(TECHPACK) += $(addsuffix /,$(TECHPACK_DIRS))

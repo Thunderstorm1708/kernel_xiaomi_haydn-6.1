@@ -4,6 +4,7 @@
  * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  */
 
+#include <linux/iosys-map.h>
 #include <linux/module.h>
 #include <linux/types.h>
 #include <linux/mutex.h>
@@ -64,6 +65,7 @@ static int cam_mem_util_map_cpu_va(struct dma_buf *dmabuf,
 	uintptr_t *vaddr,
 	size_t *len)
 {
+	struct iosys_map map;
 	int rc = 0;
 	void *addr;
 
@@ -77,7 +79,8 @@ static int cam_mem_util_map_cpu_va(struct dma_buf *dmabuf,
 		return rc;
 	}
 
-	addr = dma_buf_vmap(dmabuf);
+	rc = dma_buf_vmap(dmabuf, &map);
+	addr = rc ? NULL : map.vaddr;
 	if (!addr) {
 		CAM_ERR(CAM_MEM, "kernel map fail");
 		*vaddr = 0;
@@ -98,6 +101,7 @@ fail:
 static int cam_mem_util_unmap_cpu_va(struct dma_buf *dmabuf,
 	uint64_t vaddr)
 {
+	struct iosys_map map = IOSYS_MAP_INIT_VADDR((void *)vaddr);
 	int rc = 0;
 
 	if (!dmabuf || !vaddr) {
@@ -105,7 +109,7 @@ static int cam_mem_util_unmap_cpu_va(struct dma_buf *dmabuf,
 		return -EINVAL;
 	}
 
-	dma_buf_vunmap(dmabuf, (void *)vaddr);
+	dma_buf_vunmap(dmabuf, &map);
 
 	/*
 	 * dma_buf_begin_cpu_access() and

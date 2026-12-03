@@ -385,6 +385,7 @@ static int cam_ife_match_vc_dt_pair(int32_t *vc, uint32_t *dt,
 		if (vc[1] != cid_data->vc1 ||
 			dt[1] != cid_data->dt1)
 			return -EINVAL;
+	fallthrough;
 	case 1:
 		if (vc[0] != cid_data->vc ||
 			dt[0] != cid_data->dt)
