@@ -26,7 +26,11 @@ static const u32 haydn_mark_colours[] = {
 	0xff8000ff,	/* 8 purple: about to run /init */
 };
 
-void haydn_early_mark(unsigned int stage)
+/*
+ * __ref: the early_ioremap() path is only taken before the slab allocator
+ * is up, long before the init sections are freed
+ */
+void __ref haydn_early_mark(unsigned int stage)
 {
 	phys_addr_t pa = HAYDN_MARK_FB_BASE +
 		(phys_addr_t)(HAYDN_MARK_Y0 + stage * HAYDN_MARK_STEP) *
