@@ -7,6 +7,14 @@ config HAYDN_BOOTLOG
 	  two most recent boots alternate) so failed boots can be read back from
 	  recovery. Bring-up only.
 
+config HAYDN_EARLY_MARK
+	bool "haydn bring-up: early boot stage bars on the splash framebuffer"
+	depends on ARM64
+	help
+	  Paint a coloured bar into the XBL splash buffer at each early boot
+	  stage (kernel entry, setup_arch, mm_init, console_init, rest_init,
+	  /init), to see how far a boot gets before any console. Bring-up only.
+
 config HAYDN_LOGCAP
 	bool "haydn bring-up: mirror Android logd writes into the kernel log"
 	depends on KPROBES && UNIX && PRINTK

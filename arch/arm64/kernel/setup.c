@@ -6,6 +6,7 @@
  * Copyright (C) 2012 ARM Ltd.
  */
 
+#include <linux/haydn_mark.h>
 #include <linux/acpi.h>
 #include <linux/export.h>
 #include <linux/kernel.h>
@@ -307,8 +308,10 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 
 	early_fixmap_init();
 	early_ioremap_init();
+	haydn_early_mark(1);
 
 	setup_machine_fdt(__fdt_pointer);
+	haydn_early_mark(2);
 
 	/*
 	 * Initialise the static keys early as they may be enabled by the
@@ -341,6 +344,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	arm64_memblock_init();
 
 	paging_init();
+	haydn_early_mark(3);
 
 	acpi_table_upgrade();
 
@@ -382,6 +386,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 			"This indicates a broken bootloader or old kernel\n",
 			boot_args[1], boot_args[2], boot_args[3]);
 	}
+	haydn_early_mark(4);
 }
 
 static inline bool cpu_can_disable(unsigned int cpu)
