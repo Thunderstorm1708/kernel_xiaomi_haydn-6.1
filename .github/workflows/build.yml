@@ -122,7 +122,9 @@ jobs:
           # keeps scanning out the splash with the earlycon=haydnfb log on it
           # until the boot dies (msm_drm blanked it ~0.3 s after /init)
           drop=$(grep -E '(^|[ /])msm_drm\.ko( |$)' "$F"/modules.dep | cut -d: -f1 | xargs -rn1 basename | sort -u)
-          for b in msm_drm.ko $drop; do
+          # wlan.ko (qcacld) is not a first-stage module (5.10 loaded it from
+          # vendor_dlkm); loading it in first stage reset the phone (#58)
+          for b in msm_drm.ko $drop wlan.ko; do
             rm -f "$V/$b"; sed -i "/^$b\$/d" "$V"/modules.load
             sed -i "\#/lib/modules/$b:#d" "$V"/modules.dep
             echo "left out of vendor_boot: $b"
