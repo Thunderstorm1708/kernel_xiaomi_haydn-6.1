@@ -15,6 +15,8 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
+#include <linux/of_address.h>
+#include <linux/clk-provider.h>
 #include <linux/pm_runtime.h>
 #include <linux/qcom-geni-se-common.h>
 #include <linux/msm_gpi.h>
@@ -167,6 +169,54 @@ static atomic_t hspi_left = ATOMIC_INIT(60);
 } while (0)
 #else
 #define HSPI(fmt, ...) do { } while (0)
+#endif
+
+/*
+ * haydn diag: the first SE register read after the touch driver resets the
+ * IC resets the phone. Dump the GCC branch state for the QUP clocks and
+ * read the wrapper and SE registers one by one so the last line on screen
+ * says which access kills it.
+ */
+#if IS_ENABLED(CONFIG_HAYDN_BOOTLOG)
+#define HDUMP(fmt, ...) do { pr_info("haydn-spi: " fmt "\n", ##__VA_ARGS__); mdelay(40); } while (0)
+static void haydn_spi_dump(struct device *dev, void __iomem *se_base,
+			   struct clk *se_clk)
+{
+	static const struct { const char *n; u32 off; } regs[] = {
+		{ "vote52008", 0x52008 },
+		{ "w0core2x", 0x23008 }, { "w1core2x", 0x23140 },
+		{ "w1core", 0x23138 }, { "w1s3cbcr", 0x1839c },
+		{ "w1s3cmd", 0x183a0 }, { "w1s3cfg", 0x183a4 },
+	};
+	struct resource res;
+	void __iomem *gcc, *wr = NULL;
+	int i;
+
+	gcc = ioremap(0x100000, 0x1f0000);
+	if (gcc) {
+		for (i = 0; i < ARRAY_SIZE(regs); i++)
+			HDUMP("gcc %s = 0x%08x", regs[i].n,
+			      readl_relaxed(gcc + regs[i].off));
+		iounmap(gcc);
+	}
+	HDUMP("se_clk rate %lu enabled %d", clk_get_rate(se_clk),
+	      __clk_is_enabled(se_clk));
+	if (dev->parent && !of_address_to_resource(dev->parent->of_node, 0, &res))
+		wr = ioremap(res.start, 0x1000);
+	if (wr) {
+		HDUMP("reading wrapper HW_VER at %pa", &res.start);
+		HDUMP("wrapper HW_VER = 0x%08x", readl_relaxed(wr + 0x4));
+		iounmap(wr);
+	}
+	HDUMP("reading SE FW_REVISION_RO");
+	HDUMP("SE FW_REVISION_RO = 0x%08x",
+	      readl_relaxed(se_base + GENI_FW_REVISION_RO));
+	HDUMP("reading SE GENI_STATUS");
+	HDUMP("SE GENI_STATUS = 0x%08x", readl_relaxed(se_base + SE_GENI_STATUS));
+}
+#else
+static inline void haydn_spi_dump(struct device *dev, void __iomem *se_base,
+				  struct clk *se_clk) { }
 #endif
 
 
@@ -2043,6 +2093,7 @@ static int spi_geni_mas_setup(struct spi_master *spi)
 
 	mas->oversampling = 1;
 
+	haydn_spi_dump(mas->dev, mas->base, mas->spi_rsc.clk);
 	HSPI("mas_setup: reading GENI_IF_DISABLE_RO");
 	mas->gsi_mode =
 		(geni_read_reg(mas->base, GENI_IF_DISABLE_RO) &
