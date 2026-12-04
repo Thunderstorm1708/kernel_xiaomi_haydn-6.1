@@ -2766,6 +2766,19 @@ static int unknown_module_param_cb(char *param, char *val, const char *modname,
  * Allocate and load the module: note that size of section 0 is always
  * zero, and we rely on this for optional sections.
  */
+/* haydn diag: trace the load of the big module that resets the phone */
+#if IS_ENABLED(CONFIG_HAYDN_BOOTLOG)
+#define HMOD(mod, step) do {						\
+	if (!strcmp((mod)->name, "wlan") &&				\
+	    ktime_get_boottime_seconds() < 60) {				\
+		pr_info("haydn-mod: wlan load: %s\n", step);		\
+		mdelay(40);						\
+	}								\
+} while (0)
+#else
+#define HMOD(mod, step) do { } while (0)
+#endif
+
 static int load_module(struct load_info *info, const char __user *uargs,
 		       int flags)
 {
@@ -2827,6 +2840,8 @@ static int load_module(struct load_info *info, const char __user *uargs,
 
 	/* Figure out module layout, and allocate all the memory. */
 	mod = layout_and_allocate(info, flags);
+	if (!IS_ERR(mod))
+		HMOD(mod, "allocated");
 	if (IS_ERR(mod)) {
 		err = PTR_ERR(mod);
 		goto free_copy;
@@ -2881,14 +2896,17 @@ static int load_module(struct load_info *info, const char __user *uargs,
 	setup_modinfo(mod, info);
 
 	/* Fix up syms, so that st_value is a pointer to location. */
+	HMOD(mod, "simplify_symbols");
 	err = simplify_symbols(mod, info);
 	if (err < 0)
 		goto free_modinfo;
 
+	HMOD(mod, "apply_relocations");
 	err = apply_relocations(mod, info);
 	if (err < 0)
 		goto free_modinfo;
 
+	HMOD(mod, "post_relocation");
 	err = post_relocation(mod, info);
 	if (err < 0)
 		goto free_modinfo;
@@ -2909,10 +2927,12 @@ static int load_module(struct load_info *info, const char __user *uargs,
 	ftrace_module_init(mod);
 
 	/* Finally it's fully formed, ready to start executing. */
+	HMOD(mod, "complete_formation");
 	err = complete_formation(mod, info);
 	if (err)
 		goto ddebug_cleanup;
 
+	HMOD(mod, "prepare_coming_module");
 	err = prepare_coming_module(mod);
 	if (err)
 		goto bug_cleanup;
@@ -2932,6 +2952,7 @@ static int load_module(struct load_info *info, const char __user *uargs,
 	}
 
 	/* Link in to sysfs. */
+	HMOD(mod, "mod_sysfs_setup");
 	err = mod_sysfs_setup(mod, info, mod->kp, mod->num_kp);
 	if (err < 0)
 		goto coming_cleanup;
