@@ -48,6 +48,15 @@
 #endif
 
 
+/*
+ * haydn (from the 5.10 port): with I/O-coherent GPU mappings the GPU reads
+ * stale data (UI glyphs blank on 5.10, garbled boot animation on 6.1).
+ * Use non-coherent mappings with CPU cache maintenance, as on 5.10.
+ */
+static bool gpu_iocoherent;
+module_param(gpu_iocoherent, bool, 0444);
+MODULE_PARM_DESC(gpu_iocoherent, "Map GPU buffers I/O-coherent (haydn: off)");
+
 static void adreno_unbind(struct device *dev);
 static void adreno_input_work(struct work_struct *work);
 static int adreno_soft_reset(struct kgsl_device *device);
@@ -1327,8 +1336,10 @@ int adreno_device_probe(struct platform_device *pdev,
 	if (ADRENO_GPUREV(adreno_dev) >= 600)
 		kgsl_mmu_set_feature(device, KGSL_MMU_SMMU_APERTURE);
 
-	if (ADRENO_FEATURE(adreno_dev, ADRENO_IOCOHERENT))
+	if (ADRENO_FEATURE(adreno_dev, ADRENO_IOCOHERENT) && gpu_iocoherent)
 		kgsl_mmu_set_feature(device, KGSL_MMU_IO_COHERENT);
+	else if (ADRENO_FEATURE(adreno_dev, ADRENO_IOCOHERENT))
+		dev_info(device->dev, "I/O coherency off (msm_kgsl.gpu_iocoherent=0)\n");
 
 	/*
 	 * Support VBOs on hardware where HLOS has access to PRR registers
