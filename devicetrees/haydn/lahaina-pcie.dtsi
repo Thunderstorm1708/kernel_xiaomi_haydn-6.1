@@ -2,6 +2,8 @@
 
 &soc {
 	pcie0: qcom,pcie@1c00000 {
+		/* 6.1 OF PCI range parsing needs it, else "non-prefetchable memory resource required" */
+		device_type = "pci";
 		compatible = "qcom,pci-msm";
 
 		reg = <0x01c00000 0x3000>,
@@ -259,6 +261,8 @@
 	};
 
 	pcie1: qcom,pcie@1c08000 {
+		/* 6.1 OF PCI range parsing needs it, else "non-prefetchable memory resource required" */
+		device_type = "pci";
 		compatible = "qcom,pci-msm";
 
 		reg = <0x01c08000 0x3000>,

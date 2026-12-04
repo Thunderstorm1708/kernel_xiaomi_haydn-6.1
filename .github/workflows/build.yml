@@ -130,7 +130,10 @@ jobs:
           # cnss2 (QCA6490 power-up + PCIe link) too: every build since the
           # PCIe DT fix resets ~0.2 s after cnss2 starts probing (#57 oops in
           # its PCIe path, #58/#61 silent resets right after its PCIe calls).
-          for b in wlan.ko cnss2.ko; do sed -i "/^$b\$/d" "$V"/modules.load; done
+          # #81: both back. The PCIe RCs never probed on 6.1 (no device_type
+          # "pci" -> ranges unparsed), which is what cnss2 kept tripping on.
+          # wlan.ko stays last in modules.load.
+          grep -qx wlan.ko "$V"/modules.load && { sed -i '/^wlan.ko$/d' "$V"/modules.load; echo wlan.ko >> "$V"/modules.load; }
           # apps watchdog back on in diag too: the ~23 s silent resets were
           # the QUP bus hang (fixed); a hard hang now barks and panics, so
           # the trace lands in ramoops/bootlog instead of a silent freeze.

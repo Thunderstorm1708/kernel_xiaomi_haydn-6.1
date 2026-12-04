@@ -6835,9 +6835,19 @@ int fastrpc_get_info(struct fastrpc_file *fl, uint32_t *info)
 				0, fl->sharedcb, fl->pd_type, &fl->sctx);
 		mutex_unlock(&fl->apps->channel[cid].smd_mutex);
 		if (err == -EUSERS) {
+			int i;
+
 			ADSPRPC_WARN(
 				"max concurrent sessions limit (%d) already reached on %s err %d\n",
 				chan->sesscount, chan->subsys, err);
+			/* haydn diag: who holds the sessions (sensors cannot get one) */
+			for (i = 0; i < chan->sesscount; i++)
+				pr_info_ratelimited("haydn-frpc: %s sess%d used %d secure %d sharedcb %d pd_type %d (want sharedcb %d pd_type %d)\n",
+					chan->subsys, i, chan->session[i].used,
+					chan->session[i].smmu.secure,
+					chan->session[i].smmu.sharedcb,
+					chan->session[i].smmu.pd_type,
+					fl->sharedcb, fl->pd_type);
 		}
 		if (err)
 			goto bail;
