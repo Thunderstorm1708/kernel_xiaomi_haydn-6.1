@@ -775,11 +775,14 @@ static int _sde_kms_release_shared_buffer(unsigned long mem_addr,
 	pfn_end = (mem_addr + splash_buffer_size) >> PAGE_SHIFT;
 
 	/*
-	 * haydn: a no-map carve-out has no linear map and no struct pages
-	 * in the buddy; never hand it to the page allocator
+	 * haydn: the splash region (dfc00000..e1efffff) is a no-map
+	 * carve-out with no linear map. On 6.1 arm64 pfn_valid() is true for
+	 * no-map memory (struct pages exist), so the old check let it through:
+	 * the pages went to the buddy allocator and the first writer to them
+	 * faulted ("Unable to handle kernel paging request at
+	 * ffffff8061800000" right after unlock in #80). Never free it.
 	 */
-	if (!pfn_valid(PFN_DOWN(mem_addr)))
-		return 0;
+	return 0;
 
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 19, 0))
 	memblock_free((unsigned int*)mem_addr, splash_buffer_size);
