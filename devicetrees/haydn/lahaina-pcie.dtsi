@@ -45,11 +45,11 @@
 				&pcie0_clkreq_sleep
 				&pcie0_wake_default>;
 
-		gdsc-vdd-supply = <&gcc_pcie_0_gdsc>;
-		vreg-1p8-supply = <&pm8350_l6>;
+		gdsc-core-vdd-supply = <&gcc_pcie_0_gdsc>;
+		vreg-1p2-supply = <&pm8350_l6>;
 		vreg-0p9-supply = <&pm8350_l5>;
 		vreg-cx-supply = <&VDD_CX_LEVEL>;
-		qcom,vreg-1p8-voltage-level = <1200000 1200000 15000>;
+		qcom,vreg-1p2-voltage-level = <1200000 1200000 15000>;
 		qcom,vreg-0p9-voltage-level = <880000 880000 47900>;
 		qcom,vreg-cx-voltage-level = <RPMH_REGULATOR_LEVEL_MAX
 						RPMH_REGULATOR_LEVEL_NOM 0>;
@@ -90,6 +90,10 @@
 		 * one clock-frequency and clock-suppressible entry per clock.
 		 * The 5.x max-clock-frequency-hz table failed the probe:
 		 * "mismatch between number of clock and frequency entries".
+		 * Supplies too: 6.1 names the GDSC gdsc-core-vdd and the 1.2 V
+		 * PHY rail (pm8350 L6, called vreg-1p8 on 5.x) vreg-1p2;
+		 * with the old names the GDSC was a dummy and vreg-1p2, which is
+		 * required, was missing, so the RC never probed.
 		 */
 		clock-names = "pcie_pipe_clk", "pcie_ref_clk_src",
 				"pcie_aux_clk", "pcie_cfg_ahb_clk",
@@ -293,11 +297,11 @@
 				&pcie1_clkreq_default
 				&pcie1_wake_default>;
 
-		gdsc-vdd-supply = <&gcc_pcie_1_gdsc>;
-		vreg-1p8-supply = <&pm8350_l6>;
+		gdsc-core-vdd-supply = <&gcc_pcie_1_gdsc>;
+		vreg-1p2-supply = <&pm8350_l6>;
 		vreg-0p9-supply = <&pm8350_l5>;
 		vreg-cx-supply = <&VDD_CX_LEVEL>;
-		qcom,vreg-1p8-voltage-level = <1200000 1200000 25000>;
+		qcom,vreg-1p2-voltage-level = <1200000 1200000 25000>;
 		qcom,vreg-0p9-voltage-level = <880000 880000 99000>;
 		qcom,vreg-cx-voltage-level = <RPMH_REGULATOR_LEVEL_MAX
 						RPMH_REGULATOR_LEVEL_NOM 0>;
@@ -337,6 +341,10 @@
 		 * one clock-frequency and clock-suppressible entry per clock.
 		 * The 5.x max-clock-frequency-hz table failed the probe:
 		 * "mismatch between number of clock and frequency entries".
+		 * Supplies too: 6.1 names the GDSC gdsc-core-vdd and the 1.2 V
+		 * PHY rail (pm8350 L6, called vreg-1p8 on 5.x) vreg-1p2;
+		 * with the old names the GDSC was a dummy and vreg-1p2, which is
+		 * required, was missing, so the RC never probed.
 		 */
 		clock-names = "pcie_pipe_clk", "pcie_ref_clk_src",
 				"pcie_aux_clk", "pcie_cfg_ahb_clk",
