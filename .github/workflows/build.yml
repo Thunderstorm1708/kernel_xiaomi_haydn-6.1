@@ -118,15 +118,10 @@ jobs:
             sed -i "1i $b" "$V"/modules.load
           done
           head -2 "$V"/modules.load
-          # bring-up: no display driver in vendor_boot for now, so the panel
-          # keeps scanning out the splash with the earlycon=haydnfb log on it
-          # until the boot dies (msm_drm blanked it ~0.3 s after /init)
-          drop=$(grep -E '(^|[ /])msm_drm\.ko( |$)' "$F"/modules.dep | cut -d: -f1 | xargs -rn1 basename | sort -u)
-          for b in msm_drm.ko $drop; do
-            rm -f "$V/$b"; sed -i "/^$b\$/d" "$V"/modules.load
-            sed -i "\#/lib/modules/$b:#d" "$V"/modules.dep
-            echo "left out of vendor_boot: $b"
-          done
+          # display driver back in first stage (as on 5.10): #73 reached
+          # Android, but without msm_drm SurfaceFlinger cannot start and
+          # system_server/zygote restart forever. The kernel log is still
+          # written to the bootlog partition once the panel is taken over.
           # wlan.ko last, as on 5.10 it is loaded in first stage. The phone
           # reset while loading it (#56, #58): load everything else first, so
           # the boot gets as far as it can and the wlan load trace is last.
