@@ -130,8 +130,9 @@ jobs:
           # wlan.ko last, as on 5.10 it is loaded in first stage. The phone
           # reset while loading it (#56, #58): load everything else first, so
           # the boot gets as far as it can and the wlan load trace is last.
-          sed -i '/^wlan\.ko$/d' "$V"/modules.load && echo wlan.ko >> "$V"/modules.load
-          tail -2 "$V"/modules.load
+          # bring-up: boot first. wlan.ko stays in vendor_boot but is not in
+          # modules.load until its load reset is fixed.
+          sed -i '/^wlan\.ko$/d' "$V"/modules.load
           # recovery: the full set too; check that the haydn
           # BOOT_KERNEL_MODULES are there (q6_pdr_dlkm is not built on 6.1:
           # the audio notifier uses the remoteproc SSR notifier only)
