@@ -30,3 +30,9 @@ config HAYDN_LOGCAP
 	  Copy crash/error and selected-tag logcat lines (at KERN_DEBUG) into
 	  the kernel log so bootlog keeps them in logdump. Bring-up only.
 
+config HAYDN_SUBSYS_COMPAT
+	bool "haydn: msm-5.4 /sys/bus/msm_subsys for the 5.4 vendor userspace"
+	help
+	  libmdmdetect (RIL, netmgrd) finds the internal modem through
+	  /sys/bus/msm_subsys/devices/subsysN/name. 6.1 uses remoteproc and has
+	  no such bus; this registers it so mobile data can come up.
