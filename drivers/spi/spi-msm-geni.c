@@ -280,6 +280,7 @@ struct spi_geni_master {
 	bool slave_cross_connected;
 	bool master_cross_connect;
 	bool is_xfer_in_progress;
+	bool hw_res_on;	/* runtime_resume ran since the last suspend */
 	u32 xfer_timeout_offset;
 	bool is_deep_sleep; /* For deep sleep restore the config similar to the probe. */
 	struct spi_geni_ssr spi_ssr;
@@ -2167,6 +2168,8 @@ setup_ipc:
 	return ret;
 }
 
+static int spi_geni_runtime_resume(struct device *dev);
+
 static int spi_geni_prepare_transfer_hardware(struct spi_master *spi)
 {
 	struct spi_geni_master *mas = spi_master_get_devdata(spi);
@@ -2239,7 +2242,19 @@ static int spi_geni_prepare_transfer_hardware(struct spi_master *spi)
 			goto exit_prepare_transfer_hardware;
 		}
 
-		HSPI("prepare_hw: runtime resumed (%d)", ret);
+		HSPI("prepare_hw: runtime resumed (%d) res_on %d", ret, mas->hw_res_on);
+		/*
+		 * haydn 6.1: the controller can already be RPM_ACTIVE here
+		 * (get_sync returns 1) without spi_geni_runtime_resume()
+		 * ever having run, so the SE clock and votes are off and
+		 * the first register read in mas_setup hangs the bus (#68
+		 * froze on GENI_IF_DISABLE_RO). Turn the resources on.
+		 */
+		if (ret == 1 && !mas->hw_res_on) {
+			int r = spi_geni_runtime_resume(mas->dev);
+
+			HSPI("prepare_hw: forced resume %d", r);
+		}
 		if (!mas->setup) {
 			ret = spi_geni_mas_setup(spi);
 			HSPI("prepare_hw: mas_setup %d gsi %d", ret, mas->gsi_mode);
@@ -3699,6 +3714,7 @@ static int spi_geni_runtime_suspend(struct device *dev)
 	start_time = geni_capture_start_time(&geni_mas->spi_rsc, geni_mas->ipc_log_kpi, __func__,
 					     geni_mas->spi_kpi);
 
+	geni_mas->hw_res_on = false;
 	SPI_LOG_DBG(geni_mas->ipc, false, geni_mas->dev, "%s: %d\n", __func__, ret);
 
 	disable_irq(geni_mas->irq);
@@ -3796,6 +3812,7 @@ static int spi_geni_runtime_resume(struct device *dev)
 	if (geni_mas->is_le_vm)
 		return spi_geni_levm_resume_proc(geni_mas, spi, start_time);
 
+	geni_mas->hw_res_on = true;
 	SPI_LOG_DBG(geni_mas->ipc, false, geni_mas->dev, "%s: %d\n", __func__, ret);
 
 	if (geni_mas->shared_se) {
