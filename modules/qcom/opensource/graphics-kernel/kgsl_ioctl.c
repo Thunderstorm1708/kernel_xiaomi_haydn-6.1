@@ -157,14 +157,25 @@ long kgsl_ioctl_helper(struct file *filep, unsigned int cmd, unsigned long arg,
 
 	if (_IOC_SIZE(cmds[nr].cmd)) {
 		ret = kgsl_ioctl_copy_in(cmds[nr].cmd, cmd, arg, data);
-		if (ret)
+		if (ret) {
+			/* haydn: find where the GPU_COMMAND -EFAULTs come from */
+			dev_err_ratelimited(dev_priv->device->dev,
+				"ioctl 0x%08x copy_in %ld arg 0x%lx\n", cmd, ret, arg);
 			return ret;
+		}
 	}
 
 	ret = cmds[nr].func(dev_priv, cmd, data);
+	if (ret == -EFAULT)
+		dev_err_ratelimited(dev_priv->device->dev,
+			"ioctl 0x%08x func -EFAULT\n", cmd);
 
-	if (ret == 0 && _IOC_SIZE(cmds[nr].cmd))
+	if (ret == 0 && _IOC_SIZE(cmds[nr].cmd)) {
 		ret = kgsl_ioctl_copy_out(cmds[nr].cmd, cmd, arg, data);
+		if (ret)
+			dev_err_ratelimited(dev_priv->device->dev,
+				"ioctl 0x%08x copy_out %ld arg 0x%lx\n", cmd, ret, arg);
+	}
 
 	return ret;
 }
