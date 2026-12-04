@@ -2086,9 +2086,17 @@ static struct qcom_icc_bcm bcm_mm5 = {
 		   &qnm_video_cvp, &qxm_rot },
 };
 
+/*
+ * haydn 6.1: the QUP core clocks are only driven by these BCMs. After
+ * icc sync_state the QUP1 BCM drops to 0 even with the touch SPI voting
+ * (#72: wrap1 core/core_2x CBCRs read CLK_OFF and the first wrapper
+ * register read resets the phone). Keep the QUP BCMs at their minimum
+ * level like the always-on NoCs so the wrapper stays clocked.
+ */
 static struct qcom_icc_bcm bcm_qup0 = {
 	.name = "QUP0",
 	.voter_idx = 0,
+	.keepalive = true,
 	.vote_scale = 1,
 	.num_nodes = 1,
 	.nodes = { &qup0_core_slave },
@@ -2097,6 +2105,7 @@ static struct qcom_icc_bcm bcm_qup0 = {
 static struct qcom_icc_bcm bcm_qup1 = {
 	.name = "QUP1",
 	.voter_idx = 0,
+	.keepalive = true,
 	.vote_scale = 1,
 	.num_nodes = 1,
 	.nodes = { &qup1_core_slave },
@@ -2105,6 +2114,7 @@ static struct qcom_icc_bcm bcm_qup1 = {
 static struct qcom_icc_bcm bcm_qup2 = {
 	.name = "QUP2",
 	.voter_idx = 0,
+	.keepalive = true,
 	.vote_scale = 1,
 	.num_nodes = 1,
 	.nodes = { &qup2_core_slave },
