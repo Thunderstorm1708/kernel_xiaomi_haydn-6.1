@@ -6,6 +6,7 @@
 
 #define INCLUDE_VERMAGIC
 
+#include <linux/delay.h>
 #include <linux/export.h>
 #include <linux/extable.h>
 #include <linux/moduleloader.h>
@@ -2511,9 +2512,27 @@ static noinline int do_init_module(struct module *mod)
 	freeinit->module_init = mod->init_layout.base;
 
 	do_mod_ctors(mod);
+#if IS_ENABLED(CONFIG_HAYDN_BOOTLOG)
+	/*
+	 * haydn diag: the phone resets during first-stage module loading
+	 * before the screen draws the cause. Name each module before its
+	 * init runs and give the screen (and any async probe it starts)
+	 * time before the next one, for the first minute of boot.
+	 */
+	if (ktime_get_boottime_seconds() < 60) {
+		pr_info("haydn-mod: init %s\n", mod->name);
+		mdelay(15);
+	}
+#endif
 	/* Start the module */
 	if (mod->init != NULL)
 		ret = do_one_initcall(mod->init);
+#if IS_ENABLED(CONFIG_HAYDN_BOOTLOG)
+	if (ktime_get_boottime_seconds() < 60) {
+		pr_info("haydn-mod: %s init done (%d)\n", mod->name, ret);
+		mdelay(25);
+	}
+#endif
 	if (ret < 0) {
 		goto fail_free_freeinit;
 	}
