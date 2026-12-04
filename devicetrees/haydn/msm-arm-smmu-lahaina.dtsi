@@ -14,7 +14,12 @@
 		#size-cells = <1>;
 		#address-cells = <1>;
 		ranges;
-		dma-coherent;
+		/*
+		 * haydn: no dma-coherent on the GPU SMMU (non-coherent table
+		 * walks, PTEs cleaned to RAM), as on the haydn 5.10 port. The
+		 * /delete-property/ in haydn-sm8350.dtsi sits in the dtbo
+		 * overlay, which cannot delete base properties.
+		 */
 		qcom,regulator-names = "vdd";
 		vdd-supply = <&gpu_cc_cx_gdsc>;
 
