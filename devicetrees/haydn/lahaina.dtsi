@@ -52,6 +52,13 @@
 		swr2 = &swr2;
 		usb0 = &usb0;
 		usb1 = &usb1;
+		/*
+		 * haydn: the speaker/earpiece amps must be "cs35l41.0-0040/41"
+		 * (msm_dailink.h, as on stock 5.4). With dynamic numbering the
+		 * NFC bus (se15) probed first in #86 and the amps became 1-004x,
+		 * so the sound card never registered and the audio HAL failed.
+		 */
+		i2c0 = &qupv3_se8_i2c;
 	};
 
 	firmware: firmware {};
