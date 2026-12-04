@@ -156,6 +156,20 @@ if (dev) \
 #define CREATE_TRACE_POINTS
 #include "spi-qup-trace.h"
 
+/* haydn diag: first SPI transfers hang the phone (touch IC id read) */
+#if IS_ENABLED(CONFIG_HAYDN_BOOTLOG)
+static atomic_t hspi_left = ATOMIC_INIT(60);
+#define HSPI(fmt, ...) do {						\
+	if (atomic_dec_if_positive(&hspi_left) >= 0) {			\
+		pr_info("haydn-spi: " fmt "\n", ##__VA_ARGS__);	\
+		mdelay(30);						\
+	}								\
+} while (0)
+#else
+#define HSPI(fmt, ...) do { } while (0)
+#endif
+
+
 #define BOOT_MARKER_SIZE	50
 
 /* FTRACE Logging */
@@ -2028,9 +2042,11 @@ static int spi_geni_mas_setup(struct spi_master *spi)
 
 	mas->oversampling = 1;
 
+	HSPI("mas_setup: reading GENI_IF_DISABLE_RO");
 	mas->gsi_mode =
 		(geni_read_reg(mas->base, GENI_IF_DISABLE_RO) &
 					FIFO_IF_DISABLE);
+	HSPI("mas_setup: gsi_mode %d", mas->gsi_mode);
 
 	if (mas->gsi_mode && !mas->is_deep_sleep) {
 		mas->tx = dma_request_slave_channel(mas->dev, "tx");
@@ -2159,6 +2175,7 @@ static int spi_geni_prepare_transfer_hardware(struct spi_master *spi)
 
 	start_time = geni_capture_start_time(&mas->spi_rsc, mas->ipc_log_kpi, __func__,
 					     mas->spi_kpi);
+	HSPI("prepare_hw: setup %d gsi %d shared_ee %d", mas->setup, mas->gsi_mode, mas->shared_ee);
 	mutex_lock(&mas->spi_ssr.ssr_lock);
 	if (mas->spi_ssr.is_ssr_down) {
 		/*
@@ -2222,8 +2239,10 @@ static int spi_geni_prepare_transfer_hardware(struct spi_master *spi)
 			goto exit_prepare_transfer_hardware;
 		}
 
+		HSPI("prepare_hw: runtime resumed (%d)", ret);
 		if (!mas->setup) {
 			ret = spi_geni_mas_setup(spi);
+			HSPI("prepare_hw: mas_setup %d gsi %d", ret, mas->gsi_mode);
 			if (ret) {
 				mas->is_xfer_in_progress = false;
 				mutex_unlock(&mas->spi_ssr.ssr_lock);
@@ -2608,9 +2627,11 @@ static int spi_geni_transfer_one(struct spi_master *spi, struct spi_device *slv,
 		    "current xfer_timeout:%lu ms.\n", xfer_timeout);
 	xfer_timeout_jiffies = msecs_to_jiffies(xfer_timeout);
 
+	HSPI("xfer: len %u mode %d", xfer->len, mas->cur_xfer_mode);
 	if (mas->cur_xfer_mode != GENI_GPI_DMA) {
 		reinit_completion(&mas->xfer_done);
 		ret = setup_fifo_xfer(xfer, mas, slv->mode, spi);
+		HSPI("xfer: fifo/se-dma setup %d, waiting", ret);
 		if (ret) {
 			SPI_LOG_ERR(mas->ipc, true, mas->dev,
 				"setup_fifo_xfer failed: %d\n", ret);
@@ -2622,6 +2643,7 @@ static int spi_geni_transfer_one(struct spi_master *spi, struct spi_device *slv,
 			mas->slave_state = true;
 		mutex_unlock(&mas->spi_ssr.ssr_lock);
 		timeout = wait_for_completion_timeout(&mas->xfer_done, xfer_timeout_jiffies);
+		HSPI("xfer: done, timeout left %lu", timeout);
 		mutex_lock(&mas->spi_ssr.ssr_lock);
 		if (mas->spi_ssr.is_ssr_down)
 			goto err_ssr_transfer_one;
@@ -2659,7 +2681,9 @@ static int spi_geni_transfer_one(struct spi_master *spi, struct spi_device *slv,
 		reinit_completion(&mas->rx_cb);
 
 		mutex_unlock(&mas->spi_ssr.ssr_lock);
+		HSPI("xfer: gsi setup");
 		ret = setup_gsi_xfer(xfer, xfer_tx_rx, mas, slv, spi);
+		HSPI("xfer: gsi setup %d", ret);
 		mutex_lock(&mas->spi_ssr.ssr_lock);
 		if (mas->spi_ssr.is_ssr_down)
 			goto err_ssr_transfer_one;
@@ -3790,6 +3814,7 @@ static int spi_geni_runtime_resume(struct device *dev)
 	if (geni_mas->shared_ee || geni_mas->is_la_vm)
 		goto exit_rt_resume;
 
+	HSPI("rt_resume: gsi %d", geni_mas->gsi_mode);
 	if (geni_mas->gsi_mode) {
 		ret = geni_icc_enable(&geni_mas->spi_rsc);
 		if (ret) {
@@ -3809,14 +3834,17 @@ static int spi_geni_runtime_resume(struct device *dev)
 
 exit_rt_resume:
 	ret = geni_icc_enable(&geni_mas->spi_rsc);
+	HSPI("rt_resume: icc_enable %d", ret);
 	if (ret) {
 		SPI_LOG_DBG(geni_mas->ipc, false, geni_mas->dev,
 		"%s failing at geni icc enable ret=%d\n", __func__, ret);
 		return ret;
 	}
 	ret = geni_se_resources_on(&geni_mas->spi_rsc);
+	HSPI("rt_resume: resources_on %d, writing OUTPUT_CTRL", ret);
 
 	geni_write_reg(0x7f, geni_mas->base, GENI_OUTPUT_CTRL);
+	HSPI("rt_resume: OUTPUT_CTRL written");
 	/* Added 10 us delay to settle the write of the register as per HW team recommendation */
 	udelay(10);
 

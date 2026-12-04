@@ -142,10 +142,6 @@ jobs:
           # trace on screen instead of a silent bite.
           if grep -q haydn_diag <<<"$KCONFIGS"; then
             sed -i '/^qcom_soc_wdt\.ko$/d' "$V"/modules.load
-            # test: #65 (twice) and #66 reset ~0.2 s after the touch driver's
-            # 'tp reset', i.e. on its first SPI read of the IC id (it sleeps
-            # 200 ms after reset). Boot without it to confirm.
-            sed -i '/^focaltech_touch\.ko$/d' "$V"/modules.load
           fi
           # recovery: the full set too; check that the haydn
           # BOOT_KERNEL_MODULES are there (q6_pdr_dlkm is not built on 6.1:
