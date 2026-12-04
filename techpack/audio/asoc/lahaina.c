@@ -9302,6 +9302,20 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 		pdata->wsa_max_devs = 0;
 	}
 
+	/*
+	 * haydn 6.1: soc-pcm refuses an atomic FE on a BE that an earlier
+	 * (nonatomic) MultiMedia FE already made nonatomic: "TERT_TDM_RX_0:
+	 * FE is atomic but BE is nonatomic", "VoiceMMode1: can't connect
+	 * Tertiary TDM0 Playback" -> no voice in calls. All Q6 FE/BE ops may
+	 * sleep, so mark every link nonatomic (5.10 had no such check).
+	 */
+	{
+		int i;
+
+		for (i = 0; i < card->num_links; i++)
+			card->dai_link[i].nonatomic = 1;
+	}
+
 	ret = devm_snd_soc_register_card(&pdev->dev, card);
 	if (ret == -EPROBE_DEFER) {
 		if (codec_reg_done)
