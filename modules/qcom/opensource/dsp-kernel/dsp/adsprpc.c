@@ -1190,9 +1190,21 @@ static int set_buffer_secure_type(struct fastrpc_mmap *map)
 
 	VERIFY(err, 0 == (err = get_buffer_attr(map->buf, &exclusive_access, &hlos_access)));
 	if (err) {
+#if !IS_ENABLED(CONFIG_MSM_ADSPRPC_TRUSTED)
+		/*
+		 * haydn: buffers from the 5.4 vendor ION heaps have no mem_buf
+		 * VM permissions (-EINVAL). They are plain HLOS memory: map
+		 * them non-secure instead of failing every sscrpcd/adsprpcd
+		 * mmap (the sensors daemon then restarts in a loop).
+		 */
+		map->secure = 0;
+		err = 0;
+		goto bail;
+#else
 		ADSPRPC_ERR("failed to obtain buffer attributes for fd %d ret %d\n", map->fd, err);
 		err = -EBADFD;
 		goto bail;
+#endif
 	}
 #if IS_ENABLED(CONFIG_MSM_ADSPRPC_TRUSTED)
         /*
