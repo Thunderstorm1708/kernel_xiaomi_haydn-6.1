@@ -157,8 +157,16 @@ struct drm_gem_object *msm_gem_prime_import(struct drm_device *dev,
 
 	ret = mem_buf_dma_buf_copy_vmperm(dma_buf, &vmid_list, &perms_list, &nelems);
 	if (ret) {
-		DRM_ERROR("get vmid list failure, ret:%d", ret);
-		goto fail_put;
+		/*
+		 * haydn: the 5.4 vendor gralloc allocates from the msm ION
+		 * heaps, whose buffers carry no mem_buf VM permissions (-EINVAL
+		 * here for every SurfaceFlinger import). Treat them as plain
+		 * HLOS buffers like KGSL does ("Skipped access check").
+		 */
+		DRM_DEBUG("no vmid list (%d), importing as HLOS buffer\n", ret);
+		vmid_list = NULL;
+		perms_list = NULL;
+		nelems = 0;
 	}
 
 	for (i = 0; i < nelems; i++) {
