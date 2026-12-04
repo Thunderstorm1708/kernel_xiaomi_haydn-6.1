@@ -553,3 +553,15 @@ And public attribution of xiaomi platforms(like venus and so and)
 &dfps_data_memory {
 	reg = <0x0 0xe1f00000 0x0 0x0100000>;
 };
+
+/*
+ * haydn 6.1 bring-up: the CDSP firmware asserts (memheap.c:2225, heap
+ * integrity) ~0.1 s after it comes up, every boot. Its recovery then
+ * blocks in the glink teardown and everything that votes the interconnect
+ * (GPU, display, I2C) hangs behind it: #79 froze on the boot animation.
+ * Keep the CDSP off until the crash is understood; it is only needed for
+ * camera/compute offload, not to reach the UI.
+ */
+&cdsp_pas {
+	status = "disabled";
+};
