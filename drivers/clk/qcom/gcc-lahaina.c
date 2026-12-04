@@ -2709,6 +2709,13 @@ static struct clk_branch gcc_qupv3_wrap0_core_2x_clk = {
 		.enable_mask = BIT(9),
 		.hw.init = &(struct clk_init_data){
 			.name = "gcc_qupv3_wrap0_core_2x_clk",
+			/*
+			 * QUP wrapper core clocks have no DT consumer on 6.1:
+			 * once gcc sync_state drops the boot hold they turn off
+			 * and the first SE register access hangs the bus
+			 * (touch SPI SE11, #68/#69). Keep them on as 5.10 did.
+			 */
+			.flags = CLK_IS_CRITICAL,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -2722,6 +2729,13 @@ static struct clk_branch gcc_qupv3_wrap0_core_clk = {
 		.enable_mask = BIT(8),
 		.hw.init = &(struct clk_init_data){
 			.name = "gcc_qupv3_wrap0_core_clk",
+			/*
+			 * QUP wrapper core clocks have no DT consumer on 6.1:
+			 * once gcc sync_state drops the boot hold they turn off
+			 * and the first SE register access hangs the bus
+			 * (touch SPI SE11, #68/#69). Keep them on as 5.10 did.
+			 */
+			.flags = CLK_IS_CRITICAL,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -2879,6 +2893,13 @@ static struct clk_branch gcc_qupv3_wrap1_core_2x_clk = {
 		.enable_mask = BIT(18),
 		.hw.init = &(struct clk_init_data){
 			.name = "gcc_qupv3_wrap1_core_2x_clk",
+			/*
+			 * QUP wrapper core clocks have no DT consumer on 6.1:
+			 * once gcc sync_state drops the boot hold they turn off
+			 * and the first SE register access hangs the bus
+			 * (touch SPI SE11, #68/#69). Keep them on as 5.10 did.
+			 */
+			.flags = CLK_IS_CRITICAL,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -2892,6 +2913,13 @@ static struct clk_branch gcc_qupv3_wrap1_core_clk = {
 		.enable_mask = BIT(19),
 		.hw.init = &(struct clk_init_data){
 			.name = "gcc_qupv3_wrap1_core_clk",
+			/*
+			 * QUP wrapper core clocks have no DT consumer on 6.1:
+			 * once gcc sync_state drops the boot hold they turn off
+			 * and the first SE register access hangs the bus
+			 * (touch SPI SE11, #68/#69). Keep them on as 5.10 did.
+			 */
+			.flags = CLK_IS_CRITICAL,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -2995,6 +3023,13 @@ static struct clk_branch gcc_qupv3_wrap2_core_2x_clk = {
 		.enable_mask = BIT(3),
 		.hw.init = &(struct clk_init_data){
 			.name = "gcc_qupv3_wrap2_core_2x_clk",
+			/*
+			 * QUP wrapper core clocks have no DT consumer on 6.1:
+			 * once gcc sync_state drops the boot hold they turn off
+			 * and the first SE register access hangs the bus
+			 * (touch SPI SE11, #68/#69). Keep them on as 5.10 did.
+			 */
+			.flags = CLK_IS_CRITICAL,
 			.ops = &clk_branch2_ops,
 		},
 	},
@@ -3008,6 +3043,13 @@ static struct clk_branch gcc_qupv3_wrap2_core_clk = {
 		.enable_mask = BIT(0),
 		.hw.init = &(struct clk_init_data){
 			.name = "gcc_qupv3_wrap2_core_clk",
+			/*
+			 * QUP wrapper core clocks have no DT consumer on 6.1:
+			 * once gcc sync_state drops the boot hold they turn off
+			 * and the first SE register access hangs the bus
+			 * (touch SPI SE11, #68/#69). Keep them on as 5.10 did.
+			 */
+			.flags = CLK_IS_CRITICAL,
 			.ops = &clk_branch2_ops,
 		},
 	},

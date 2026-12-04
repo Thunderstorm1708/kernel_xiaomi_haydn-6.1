@@ -143,10 +143,7 @@ jobs:
           if grep -q haydn_diag <<<"$KCONFIGS"; then
             sed -i '/^qcom_soc_wdt\.ko$/d' "$V"/modules.load
           fi
-          # bring-up: touch (focaltech on SPI SE11) hangs the bus on the first
-          # SE register read (#68/#69, even with the SE resources on). Boot
-          # without it; it comes back once that is fixed.
-          sed -i '/^focaltech_touch\.ko$/d' "$V"/modules.load
+
           # recovery: the full set too; check that the haydn
           # BOOT_KERNEL_MODULES are there (q6_pdr_dlkm is not built on 6.1:
           # the audio notifier uses the remoteproc SSR notifier only)
