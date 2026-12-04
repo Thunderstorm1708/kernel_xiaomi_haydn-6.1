@@ -9743,6 +9743,16 @@ decrease_rc_num:
 	pcie_drv.rc_num--;
 	PCIE_ERR(pcie_dev, "PCIe: RC%d: Driver probe failed. ret: %d\n",
 		pcie_dev->rc_idx, ret);
+	/*
+	 * pcie_dev lives in the devm host bridge, which is freed when this
+	 * probe fails (e.g. deferral). Do not leave it published: cnss2
+	 * called msm_pcie_set_target_link_speed() on the stale pointer and
+	 * oopsed in ipc_log_write (build #57).
+	 */
+#if IS_ENABLED(CONFIG_IPC_LOGGING)
+	msm_pcie_destroy_ipc_logs(rc_idx);
+#endif
+	msm_pcie_dev[rc_idx] = NULL;
 out:
 	if (rc_idx < 0 || rc_idx >= MAX_RC_NUM)
 		pr_err("PCIe: Invalid RC index %d. Driver probe failed\n",
