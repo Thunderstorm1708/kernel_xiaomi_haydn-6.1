@@ -545,6 +545,28 @@ static struct snd_compr_ops soc_compr_dyn_ops = {
  *
  * Return: 0 for success, else error.
  */
+#ifdef CONFIG_AUDIO_QGKI
+/* msm-5.4: gapless next track codec params (compr_ops only) */
+static int soc_compr_set_next_track_param(struct snd_compr_stream *cstream,
+					  union snd_codec_options *codec_options)
+{
+	struct snd_soc_pcm_runtime *rtd = cstream->private_data;
+	struct snd_soc_component *component;
+	int i;
+
+	for_each_rtd_components(rtd, i, component) {
+		if (!component->driver->compr_ops ||
+		    !component->driver->compr_ops->set_next_track_param)
+			continue;
+
+		return component->driver->compr_ops->set_next_track_param(
+				cstream, codec_options);
+	}
+
+	return -ENOTSUPP;
+}
+#endif
+
 int snd_soc_new_compress(struct snd_soc_pcm_runtime *rtd, int num)
 {
 	struct snd_soc_component *component;
@@ -640,9 +662,15 @@ int snd_soc_new_compress(struct snd_soc_pcm_runtime *rtd, int num)
 		memcpy(compr->ops, &soc_compr_ops, sizeof(soc_compr_ops));
 	}
 
+#ifdef CONFIG_AUDIO_QGKI
+	compr->ops->set_next_track_param = soc_compr_set_next_track_param;
+#endif
+
 	for_each_rtd_components(rtd, i, component) {
-		if (!component->driver->compress_ops ||
-		    !component->driver->compress_ops->copy)
+		if (component->driver->compress_ops ?
+		    !component->driver->compress_ops->copy :
+		    !(component->driver->compr_ops &&
+		      component->driver->compr_ops->copy))
 			continue;
 
 		compr->ops->copy = snd_soc_component_compr_copy;
