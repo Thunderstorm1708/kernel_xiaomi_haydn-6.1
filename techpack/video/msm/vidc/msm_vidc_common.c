@@ -7062,6 +7062,7 @@ struct msm_vidc_buffer *msm_comm_get_vidc_buffer(struct msm_vidc_inst *inst,
 				"existing qbuf", inst, mbuf);
 			/* enable RBR pending */
 			mbuf->flags |= MSM_VIDC_FLAG_RBR_PENDING;
+			inst->haydn_rbr_held++;
 		}
 	}
 
@@ -7134,6 +7135,8 @@ void msm_comm_put_vidc_buffer(struct msm_vidc_inst *inst,
 		} else {
 			/* RBR event expected */
 			mbuf->flags |= MSM_VIDC_FLAG_RBR_PENDING;
+			if (!i)
+				inst->haydn_ro++;
 		}
 	}
 	/*
@@ -7175,6 +7178,7 @@ void handle_release_buffer_reference(struct msm_vidc_inst *inst,
 			planes[i] = mbuf->smem[i].device_addr;
 
 		/* send RBR event to client */
+		inst->haydn_rbr_sent++;
 		msm_vidc_queue_rbr_event(inst,
 			mbuf->vvb.vb2_buf.planes[0].m.fd,
 			mbuf->vvb.vb2_buf.planes[0].data_offset);
