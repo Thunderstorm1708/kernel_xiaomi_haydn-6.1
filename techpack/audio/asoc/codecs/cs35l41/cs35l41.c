@@ -2055,17 +2055,24 @@ static int cs35l41_component_probe(struct snd_soc_component *component)
 		regmap_write(cs35l41->regmap, CS35L41_VPBR_CFG, 0x2005304);
 		#endif
 	} else {
-		snd_soc_dapm_ignore_suspend(dapm, "RCV AMP Playback");
-		snd_soc_dapm_ignore_suspend(dapm, "RCV AMP Capture");
-		snd_soc_dapm_ignore_suspend(dapm, "RCV Main AMP");
-		snd_soc_dapm_ignore_suspend(dapm, "RCV SPK");
-		snd_soc_dapm_ignore_suspend(dapm, "RCV VP");
-		snd_soc_dapm_ignore_suspend(dapm, "RCV VBST");
-		snd_soc_dapm_ignore_suspend(dapm, "RCV ISENSE");
-		snd_soc_dapm_ignore_suspend(dapm, "RCV VSENSE");
-		snd_soc_dapm_ignore_suspend(dapm, "RCV TEMP");
-		snd_soc_dapm_ignore_suspend(dapm, "RCV DSP1 Preloader");
-		snd_soc_dapm_ignore_suspend(dapm, "RCV DSP1 Preload");
+		/*
+		 * haydn 6.1: since 5.10 dapm_find_widget() adds the component's
+		 * name prefix ("RCV") itself; the msm-5.4 "RCV ..." names became
+		 * "RCV RCV ...", matched nothing, and the receiver amp was powered
+		 * down on every system suspend during a call (top speaker cutting
+		 * out on speakerphone calls).
+		 */
+		snd_soc_dapm_ignore_suspend(dapm, "AMP Playback");
+		snd_soc_dapm_ignore_suspend(dapm, "AMP Capture");
+		snd_soc_dapm_ignore_suspend(dapm, "Main AMP");
+		snd_soc_dapm_ignore_suspend(dapm, "SPK");
+		snd_soc_dapm_ignore_suspend(dapm, "VP");
+		snd_soc_dapm_ignore_suspend(dapm, "VBST");
+		snd_soc_dapm_ignore_suspend(dapm, "ISENSE");
+		snd_soc_dapm_ignore_suspend(dapm, "VSENSE");
+		snd_soc_dapm_ignore_suspend(dapm, "TEMP");
+		snd_soc_dapm_ignore_suspend(dapm, "DSP1 Preloader");
+		snd_soc_dapm_ignore_suspend(dapm, "DSP1 Preload");
 		#if defined(CONFIG_TARGET_PRODUCT_STAR)
 		regmap_write(cs35l41->regmap, CS35L41_VPBR_CFG, 0x2005306);
 		#endif
