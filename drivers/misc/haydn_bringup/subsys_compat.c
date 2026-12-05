@@ -114,7 +114,13 @@ static ssize_t restart_level_show(struct device *dev, struct device_attribute *a
 {
 	return sysfs_emit(buf, "RELATED\n");
 }
-static DEVICE_ATTR_RO(restart_level);
+/* vendor init writes "related"; remoteproc recovery is configured elsewhere */
+static ssize_t restart_level_store(struct device *dev, struct device_attribute *a,
+				   const char *buf, size_t n)
+{
+	return n;
+}
+static DEVICE_ATTR_RW(restart_level);
 
 static ssize_t firmware_name_show(struct device *dev, struct device_attribute *a, char *buf)
 {
