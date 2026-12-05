@@ -154,12 +154,25 @@ static int sde_backlight_device_update_status(struct backlight_device *bd)
 		brightness = c_conn->thermal_max_brightness;
 
 	display->panel->bl_config.brightness = brightness;
-	/* map UI brightness into driver backlight level with rounding */
-	bl_lvl = mult_frac(brightness, display->panel->bl_config.bl_max_level,
-			display->panel->bl_config.brightness_max_level);
+	/*
+	 * haydn: map the UI range 1..brightness_max_level onto
+	 * bl_min_level..bl_max_level with rounding, as on 5.4/5.10
+	 * (LineageOS caebd50b148d "drm/msm: fix brightness level mapping",
+	 * Adrian Salido)
+	 */
+	if (brightness) {
+		struct dsi_backlight_config *bl = &display->panel->bl_config;
+		int bl_min = bl->bl_min_level ? : 1;
+		int bl_range = bl->bl_max_level - bl_min;
 
-	if (!bl_lvl && brightness)
-		bl_lvl = 1;
+		if (bl->brightness_max_level > 1)
+			bl_lvl = bl_min + DIV_ROUND_CLOSEST((brightness - 1) *
+					bl_range, bl->brightness_max_level - 1);
+		else
+			bl_lvl = bl->bl_max_level;
+	} else {
+		bl_lvl = 0;
+	}
 
 	if (!c_conn->allow_bl_update) {
 		c_conn->unset_bl_level = bl_lvl;
@@ -1023,6 +1036,68 @@ struct sde_connector_dyn_hdr_metadata *sde_connector_get_dyn_hdr_meta(
 	return &c_state->dyn_hdr_meta;
 }
 
+/*
+ * haydn: FOD local HBM (LineageOS 216f89ded8c8 "implement fod hbm mode",
+ * Cosmin Tanislav): apply a fod_hbm request on the next kickoff and raise
+ * fod_ui once the HBM frame is out.
+ */
+static void sde_connector_fod_pre_kickoff(struct drm_connector *connector)
+{
+	struct sde_connector *c_conn = to_sde_connector(connector);
+	struct dsi_display *display;
+	struct dsi_panel *panel;
+
+	if (c_conn->connector_type != DRM_MODE_CONNECTOR_DSI)
+		return;
+
+	display = (struct dsi_display *) c_conn->display;
+	if (!display || display->display_selection_type != DSI_PRIMARY)
+		return;
+
+	panel = display->panel;
+	if (!panel || dsi_panel_is_fod_hbm_applied(panel))
+		return;
+
+	if (dsi_panel_apply_requested_fod_hbm(panel))
+		return;
+
+	if (!dsi_panel_get_fod_hbm(panel))
+		dsi_panel_set_fod_ui(panel, 0);
+}
+
+void sde_connector_fod_post_kickoff(struct drm_connector *connector)
+{
+	static bool old_fod_hbm_enabled;
+	struct sde_connector *c_conn;
+	struct dsi_display *display;
+	struct dsi_panel *panel;
+	bool fod_hbm_enabled;
+
+	if (!connector)
+		return;
+
+	c_conn = to_sde_connector(connector);
+	if (c_conn->connector_type != DRM_MODE_CONNECTOR_DSI)
+		return;
+
+	display = (struct dsi_display *) c_conn->display;
+	if (!display || display->display_selection_type != DSI_PRIMARY)
+		return;
+
+	panel = display->panel;
+	if (!panel || !dsi_panel_is_fod_hbm_applied(panel))
+		return;
+
+	fod_hbm_enabled = dsi_panel_get_fod_hbm(panel);
+	if (fod_hbm_enabled && fod_hbm_enabled != old_fod_hbm_enabled) {
+		sde_encoder_wait_for_event(c_conn->encoder, MSM_ENC_TX_COMPLETE);
+		sde_encoder_wait_for_event(c_conn->encoder, MSM_ENC_VBLANK);
+		dsi_panel_set_fod_ui(panel, 1);
+	}
+
+	old_fod_hbm_enabled = fod_hbm_enabled;
+}
+
 int sde_connector_pre_kickoff(struct drm_connector *connector)
 {
 	struct sde_connector *c_conn;
@@ -1065,6 +1140,8 @@ int sde_connector_pre_kickoff(struct drm_connector *connector)
 
 	params.rois = &c_state->rois;
 	params.hdr_meta = &c_state->hdr_meta;
+
+	sde_connector_fod_pre_kickoff(connector);
 
 	SDE_EVT32_VERBOSE(connector->base.id);
 
@@ -1117,7 +1194,7 @@ void sde_connector_helper_bridge_disable(struct drm_connector *connector)
 {
 	int rc;
 	struct sde_connector *c_conn = NULL;
-	struct dsi_display *display;
+	struct dsi_display *display = NULL;
 	bool poms_pending = false;
 	struct sde_kms *sde_kms;
 
@@ -1151,6 +1228,9 @@ void sde_connector_helper_bridge_disable(struct drm_connector *connector)
 	}
 
 	c_conn->allow_bl_update = false;
+	if (c_conn->connector_type == DRM_MODE_CONNECTOR_DSI &&
+			display && display->panel)
+		display->panel->bl_config.allow_bl_update = false;
 }
 
 void sde_connector_helper_bridge_post_disable(struct drm_connector *connector)
@@ -1187,6 +1267,8 @@ void sde_connector_helper_bridge_enable(struct drm_connector *connector)
 		sde_encoder_wait_for_event(c_conn->encoder,
 				MSM_ENC_TX_COMPLETE);
 	c_conn->allow_bl_update = true;
+	if (c_conn->connector_type == DRM_MODE_CONNECTOR_DSI && display->panel)
+		display->panel->bl_config.allow_bl_update = true;
 
 	if (!sde_in_trusted_vm(sde_kms) && c_conn->bl_device && !display->poms_pending) {
 		c_conn->bl_device->props.power = FB_BLANK_UNBLANK;

@@ -809,7 +809,8 @@ int sde_spr_check_init_cfg(struct sde_hw_dspp *ctx, void *cfg)
 
 	spr_payload = hw_cfg->payload;
 
-	if (spr_payload->cfg18_en) {
+	/* haydn: no cfg18_en in the 5.4 spr_init_cfg blob */
+	if (0) {
 		bool invalid = spr_payload->cfg11[0] != 1 || spr_payload->cfg11[1] != 0 ||
 			       spr_payload->cfg11[2] != 1;
 

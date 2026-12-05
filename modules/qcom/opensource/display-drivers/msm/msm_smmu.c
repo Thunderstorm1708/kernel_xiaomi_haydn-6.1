@@ -192,10 +192,19 @@ static int msm_smmu_one_to_one_map(struct msm_mmu *mmu, uint32_t iova,
 	if (!client || !client->domain)
 		return -ENODEV;
 
+	/*
+	 * haydn: the bootloader splash may already be mapped 1:1 in the
+	 * display SMMU (found on the 5.10 bring-up); don't fail on it
+	 */
+	if (iommu_iova_to_phys(client->domain, iova) == dest_address)
+		return 0;
+
 	ret = iommu_map(client->domain, iova, dest_address,
 			size, prot);
+	if (ret == -EEXIST)
+		ret = 0;
 	if (ret)
-		pr_err("smmu map failed\n");
+		pr_err("smmu map failed: %d\n", ret);
 
 	return ret;
 }
