@@ -16,8 +16,43 @@
 #include <linux/slab.h>
 #include <linux/kobject.h>
 #include <linux/sysfs.h>
+#include <linux/of.h>
+#include <linux/of_platform.h>
 
-static const char * const haydn_subsys[] = { "modem", "adsp", "slpi", "cdsp" };
+/*
+ * Same sysfs paths as msm-5.4 lahaina: the vendor SELinux policy labels
+ * /sys/devices/platform/soc/<pil node>/subsysN/name vendor_sysfs_ssr only for
+ * those exact paths (netmgrd, port-bridge, per_mgr and gnss were denied
+ * reading the name under /sys/devices/subsysN, so mobile data stayed down).
+ * Indices picked from the ones the policy lists for each node.
+ */
+static const struct {
+	const char *name;
+	const char *parent;
+	int index;
+} haydn_subsys[] = {
+	{ "modem", "4080000.qcom,mss", 3 },
+	{ "adsp", "17300000.qcom,lpass", 0 },
+	{ "slpi", "5c00000.qcom,ssc", 4 },
+	{ "cdsp", "98900000.qcom,turing", 1 },
+};
+
+static void haydn_parent_release(struct device *dev)
+{
+	kfree(dev);
+}
+
+static struct device *haydn_soc_dev(void)
+{
+	struct device_node *np = of_find_node_by_path("/soc");
+	struct platform_device *pdev;
+
+	if (!np)
+		return NULL;
+	pdev = of_find_device_by_node(np);
+	of_node_put(np);
+	return pdev ? &pdev->dev : NULL;
+}
 
 struct haydn_subsys_dev {
 	struct device dev;
@@ -93,6 +128,7 @@ static struct kobj_attribute boot_attr = __ATTR(boot, 0664, boot_show, boot_stor
 static int __init haydn_subsys_compat_init(void)
 {
 	struct kobject *slpi;
+	struct device *soc;
 	int i, ret;
 
 	slpi = kobject_create_and_add("boot_slpi", kernel_kobj);
@@ -103,20 +139,43 @@ static int __init haydn_subsys_compat_init(void)
 	if (ret)
 		return ret;
 
-	for (i = 0; i < ARRAY_SIZE(haydn_subsys); i++) {
-		struct haydn_subsys_dev *s = kzalloc(sizeof(*s), GFP_KERNEL);
+	soc = haydn_soc_dev();
+	if (!soc)
+		pr_err("haydn-subsys: no /soc device, using /sys/devices\n");
 
+	for (i = 0; i < ARRAY_SIZE(haydn_subsys); i++) {
+		struct haydn_subsys_dev *s;
+		struct device *parent = NULL;
+
+		if (soc) {
+			parent = kzalloc(sizeof(*parent), GFP_KERNEL);
+			if (!parent)
+				return -ENOMEM;
+			parent->parent = soc;
+			parent->release = haydn_parent_release;
+			dev_set_name(parent, "%s", haydn_subsys[i].parent);
+			ret = device_register(parent);
+			if (ret) {
+				put_device(parent);
+				parent = NULL;
+				pr_err("haydn-subsys: %s parent: %d\n",
+				       haydn_subsys[i].parent, ret);
+			}
+		}
+
+		s = kzalloc(sizeof(*s), GFP_KERNEL);
 		if (!s)
 			return -ENOMEM;
-		s->name = haydn_subsys[i];
+		s->name = haydn_subsys[i].name;
 		s->dev.bus = &msm_subsys_bus;
+		s->dev.parent = parent;
 		s->dev.groups = haydn_subsys_groups;
 		s->dev.release = haydn_subsys_release;
-		dev_set_name(&s->dev, "subsys%d", i);
+		dev_set_name(&s->dev, "subsys%d", haydn_subsys[i].index);
 		ret = device_register(&s->dev);
 		if (ret) {
 			put_device(&s->dev);
-			pr_err("haydn-subsys: %s: %d\n", haydn_subsys[i], ret);
+			pr_err("haydn-subsys: %s: %d\n", haydn_subsys[i].name, ret);
 		}
 	}
 	return 0;
