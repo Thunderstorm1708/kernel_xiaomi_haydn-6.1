@@ -49,6 +49,40 @@
 #define FTS_SUSPEND_LEVEL 1     /* Early-suspend level */
 #endif
 #include "focaltech_core.h"
+#include <linux/pm_qos.h>
+#include <linux/workqueue.h>
+
+/*
+ * haydn 6.1: with CPU idle on, a core in rail power collapse needs up to
+ * ~1 ms to wake for each touch report and for the UI threads woken by it.
+ * While the finger is down keep CPUs out of states with an exit latency
+ * above 100 us (WFI stays allowed), and drop the request 200 ms after the
+ * last touch interrupt. No frequency boost.
+ */
+#define HAYDN_TOUCH_QOS_US	100
+#define HAYDN_TOUCH_QOS_HOLD_MS	200
+static struct pm_qos_request haydn_touch_qos;
+static bool haydn_touch_qos_on;
+
+static void haydn_touch_qos_off_fn(struct work_struct *w)
+{
+	cpu_latency_qos_update_request(&haydn_touch_qos, PM_QOS_DEFAULT_VALUE);
+	WRITE_ONCE(haydn_touch_qos_on, false);
+}
+static DECLARE_DELAYED_WORK(haydn_touch_qos_off, haydn_touch_qos_off_fn);
+
+static void haydn_touch_qos_kick(void)
+{
+	if (!cpu_latency_qos_request_active(&haydn_touch_qos))
+		return;
+	if (!READ_ONCE(haydn_touch_qos_on)) {
+		WRITE_ONCE(haydn_touch_qos_on, true);
+		cpu_latency_qos_update_request(&haydn_touch_qos,
+					       HAYDN_TOUCH_QOS_US);
+	}
+	mod_delayed_work(system_highpri_wq, &haydn_touch_qos_off,
+			 msecs_to_jiffies(HAYDN_TOUCH_QOS_HOLD_MS));
+}
 
 #ifdef FTS_XIAOMI_TOUCHFEATURE
 #include "../xiaomi/xiaomi_touch.h"
@@ -907,6 +941,7 @@ static irqreturn_t fts_irq_handler(int irq, void *data)
 	}
 #endif
 	pm_stay_awake(fts_data->dev);
+	haydn_touch_qos_kick();
 	if (fts_data->enable_touch_raw) {
 		fts_data->tp_frame.tv = get_timeval(ktime_get());
 		fts_read_raw(fts_data, fts_data->tp_frame.tp_raw, read_size);
@@ -2424,6 +2459,7 @@ static int fts_ts_probe_entry(struct fts_ts_data *ts_data)
 	}
 #endif
 
+	cpu_latency_qos_add_request(&haydn_touch_qos, PM_QOS_DEFAULT_VALUE);
 	ret = fts_irq_registration(ts_data);
 	if (ret) {
 		FTS_ERROR("request irq failed");
@@ -2505,6 +2541,10 @@ err_bus_init:
 static int fts_ts_remove_entry(struct fts_ts_data *ts_data)
 {
 	FTS_FUNC_ENTER();
+
+	cancel_delayed_work_sync(&haydn_touch_qos_off);
+	if (cpu_latency_qos_request_active(&haydn_touch_qos))
+		cpu_latency_qos_remove_request(&haydn_touch_qos);
 
 #if FTS_POINT_REPORT_CHECK_EN
 	fts_point_report_check_exit(ts_data);
