@@ -2408,11 +2408,54 @@ static bool arm_smmu_capable(struct device *dev, enum iommu_cap cap)
 	}
 }
 
-static
-struct arm_smmu_device *arm_smmu_get_by_fwnode(struct fwnode_handle *fwnode)
+/*
+ * SMMUs whose iommu is registered. iommu_device_register() probes masters
+ * already on the bus while arm_smmu_device_probe() is still running, so
+ * the SMMU is not yet bound to the driver and driver_find_device() misses
+ * it: those masters got -ENODEV silently and no iommu group / domain
+ * (msm_vidc "no iommu domain", then the oops in its probe).
+ */
+#define ARM_SMMU_MAX_INSTANCES 8
+static struct arm_smmu_device *arm_smmu_registered[ARM_SMMU_MAX_INSTANCES];
+static DEFINE_SPINLOCK(arm_smmu_registered_lock);
+
+static void arm_smmu_set_registered(struct arm_smmu_device *smmu, bool on)
 {
-	struct device *dev = driver_find_device_by_fwnode(&arm_smmu_driver.driver,
-							  fwnode);
+	int i;
+
+	spin_lock(&arm_smmu_registered_lock);
+	for (i = 0; i < ARM_SMMU_MAX_INSTANCES; i++) {
+		if (on && !arm_smmu_registered[i]) {
+			arm_smmu_registered[i] = smmu;
+			break;
+		}
+		if (!on && arm_smmu_registered[i] == smmu) {
+			arm_smmu_registered[i] = NULL;
+			break;
+		}
+	}
+	spin_unlock(&arm_smmu_registered_lock);
+}
+
+static struct arm_smmu_device *arm_smmu_get_by_fwnode(struct fwnode_handle *fwnode)
+{
+	struct arm_smmu_device *smmu = NULL;
+	struct device *dev;
+	int i;
+
+	spin_lock(&arm_smmu_registered_lock);
+	for (i = 0; i < ARM_SMMU_MAX_INSTANCES; i++) {
+		if (arm_smmu_registered[i] &&
+		    dev_fwnode(arm_smmu_registered[i]->dev) == fwnode) {
+			smmu = arm_smmu_registered[i];
+			break;
+		}
+	}
+	spin_unlock(&arm_smmu_registered_lock);
+	if (smmu)
+		return smmu;
+
+	dev = driver_find_device_by_fwnode(&arm_smmu_driver.driver, fwnode);
 	put_device(dev);
 	return dev ? dev_get_drvdata(dev) : NULL;
 }
@@ -3078,9 +3121,18 @@ static int arm_smmu_handoff_cbs(struct arm_smmu_device *smmu)
 			if (!handoff_smrs[index].valid)
 				continue;
 
-			/* smrs is subset of handoff_smrs */
-			if ((handoff_smrs[index].mask & smrs.mask) == smrs.mask &&
-			    !((handoff_smrs[index].id ^ smrs.id) & ~handoff_smrs[index].mask)) {
+			/*
+			 * smrs is subset of handoff_smrs, or (the msm-5.10
+			 * rule the lahaina DT was written for) the bootloader
+			 * SMR covers the listed id: haydn lists exact ids
+			 * (mask 0) while the bootloader programs masked SMRs,
+			 * so the subset test alone never matched and the
+			 * splash stream was not handed off.
+			 */
+			if (((handoff_smrs[index].mask & smrs.mask) == smrs.mask &&
+			     !((handoff_smrs[index].id ^ smrs.id) & ~handoff_smrs[index].mask)) ||
+			    ((handoff_smrs[index].mask & smrs.mask) == handoff_smrs[index].mask &&
+			     !((handoff_smrs[index].id ^ smrs.id) & ~smrs.mask))) {
 
 				dev_dbg(smmu->dev,
 					"handoff-smrs match idx %d, id, 0x%x, mask 0x%x\n",
@@ -3684,8 +3736,10 @@ static int arm_smmu_device_probe(struct platform_device *pdev)
 		register_trace_android_vh_bus_iommu_probe(arm_smmu_iommu_pcie_device_probe,
 							(void *)&smmu->iommu);
 	#endif
+	arm_smmu_set_registered(smmu, true);
 	err = iommu_device_register(&smmu->iommu, &arm_smmu_ops.iommu_ops, dev);
 	if (err) {
+		arm_smmu_set_registered(smmu, false);
 		dev_err(dev, "Failed to register iommu\n");
 		goto remove_iommu_sysfs_node;
 	}

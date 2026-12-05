@@ -270,6 +270,19 @@ static void __ftrace_dbg(struct device *dev, const char *fmt, ...)
 	va_end(args);
 }
 
+/*
+ * The msm-5.4 vendor Bluetooth HAL votes the UART clocks with the old
+ * asm-generic TIOCPMGET/TIOCPMPUT/TIOCPMACT numbers (0x544D-0x544F), which
+ * msm-5.4 still accepted next to the MSM_GENI_SERIAL_* ones. Without them
+ * the HAL's clock vote fails, the port stays at usage count 0 between
+ * transfers and set_mctrl() drops the HAL's "flow off" before the baud
+ * switch, so the controller's reply at the new baud is lost
+ * (SetBaudRateStuck). (From haydn 5.10.)
+ */
+#define HAYDN_LEGACY_TIOCPMGET	0x544D
+#define HAYDN_LEGACY_TIOCPMPUT	0x544E
+#define HAYDN_LEGACY_TIOCPMACT	0x544F
+
 #define UART_LOG_DBG(ctxt, dev, fmt...) do {		\
 	ipc_log_string(ctxt, fmt);		\
 	ftrace_dbg(dev, fmt);			\
@@ -847,8 +860,8 @@ static void msm_geni_enable_disable_se_clk(struct uart_port *uport, bool enable)
 	struct msm_geni_serial_port *msm_port = GET_DEV_PORT(uport);
 
 	UART_LOG_DBG(msm_port->ipc_log_misc, msm_port->uport.dev,
-		"%s: enable:%d ser_clk_cfg:0x%x\n", __func__, enable,
-		msm_port->ser_clk_cfg);
+		"%s: enable:%d ser_clk_cfg:0x%lx\n", __func__, enable,
+		(unsigned long)msm_port->ser_clk_cfg);
 
 	if (enable) {
 		geni_write_reg(msm_port->ser_clk_cfg, uport->membase, GENI_SER_M_CLK_CFG);
@@ -1193,6 +1206,7 @@ static ssize_t hs_uart_operation_store(struct device *dev,
 
 	switch (cmd) {
 	case MSM_GENI_SERIAL_TIOCFAULT:
+	case HAYDN_LEGACY_TIOCPMACT:
 	case MSM_GENI_SERIAL_TIOCPMACT:
 		/*
 		 * No need to check return value as it returns
@@ -1419,14 +1433,17 @@ static int msm_geni_serial_ioctl(struct uart_port *uport, unsigned int cmd,
 		return ret;
 
 	switch (cmd) {
+	case HAYDN_LEGACY_TIOCPMGET:
 	case MSM_GENI_SERIAL_TIOCPMGET: {
 		ret = vote_clock_on(uport);
 		break;
 	}
+	case HAYDN_LEGACY_TIOCPMPUT:
 	case MSM_GENI_SERIAL_TIOCPMPUT: {
 		ret = vote_clock_off(uport);
 		break;
 	}
+	case HAYDN_LEGACY_TIOCPMACT:
 	case MSM_GENI_SERIAL_TIOCPMACT: {
 		ret = !pm_runtime_status_suspended(uport->dev);
 		break;
@@ -6412,7 +6429,7 @@ static void msm_geni_serial_ssr_down(struct device *dev)
 	ret = pm_runtime_force_suspend(uport->dev);
 	if (ret) {
 		UART_LOG_DBG(port->ipc_log_misc, dev, "%s:force suspend failed %d\n",
-			     ret, __func__);
+			     __func__, ret);
 		goto exit;
 	}
 
