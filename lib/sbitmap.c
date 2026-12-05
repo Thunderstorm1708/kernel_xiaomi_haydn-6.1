@@ -202,6 +202,14 @@ int sbitmap_init_node(struct sbitmap *sb, unsigned int depth, int shift,
 	 *  sbitmap_word[0] corresponds to swap_lock[0], and sbitmap_word[n]
 	 *  corresponds to swap_lock[n], and so on
 	 */
+	/*
+	 * The swap locks live after the words of the allocation, located
+	 * with the word count: keep the allocated count, because
+	 * sbitmap_resize() shrinks map_nr (kyber does), after which the
+	 * locks were looked up inside the word array (corrupt lock, panic
+	 * in kyber_timer_fn on haydn).
+	 */
+	sb->map_nr_alloc = sb->map_nr;
 	sb->map = kvzalloc_node(sb->map_nr * (sizeof(*sb->map) + sizeof(spinlock_t)), flags, node);
 	if (!sb->map) {
 		free_percpu(sb->alloc_hint);
@@ -209,7 +217,7 @@ int sbitmap_init_node(struct sbitmap *sb, unsigned int depth, int shift,
 	}
 
 	for (i = 0; i < sb->map_nr; i++) {
-		spinlock_t *swap_lock = sbitmap_spinlock(&sb->map[i], sb->map_nr, i);
+		spinlock_t *swap_lock = sbitmap_spinlock(&sb->map[i], sb->map_nr_alloc, i);
 
 		spin_lock_init(swap_lock);
 	}
@@ -224,7 +232,7 @@ void sbitmap_resize(struct sbitmap *sb, unsigned int depth)
 	unsigned int i;
 
 	for (i = 0; i < sb->map_nr; i++)
-		sbitmap_deferred_clear(&sb->map[i], 0, 0, 0, sb->map_nr, i);
+		sbitmap_deferred_clear(&sb->map[i], 0, 0, 0, sb->map_nr_alloc, i);
 
 	sb->depth = depth;
 	sb->map_nr = DIV_ROUND_UP(sb->depth, bits_per_word);
@@ -307,7 +315,7 @@ static int __sbitmap_get(struct sbitmap *sb, unsigned int alloc_hint)
 		nr = sbitmap_find_bit_in_word(&sb->map[index],
 					      __map_depth(sb, index),
 					      alloc_hint, !sb->round_robin,
-					      sb->map_nr, index);
+					      sb->map_nr_alloc, index);
 		if (nr != -1) {
 			nr += index << sb->shift;
 			break;
@@ -355,7 +363,7 @@ static int __sbitmap_get_shallow(struct sbitmap *sb,
 						    __map_depth(sb, index),
 						    shallow_depth),
 					      alloc_hint, true,
-					      sb->map_nr, index);
+					      sb->map_nr_alloc, index);
 
 		if (nr != -1) {
 			nr += index << sb->shift;
@@ -607,7 +615,7 @@ unsigned long __sbitmap_queue_get_batch(struct sbitmap_queue *sbq, int nr_tags,
 		unsigned int map_depth = __map_depth(sb, index);
 		unsigned long val;
 
-		sbitmap_deferred_clear(map, 0, 0, 0, sb->map_nr, index);
+		sbitmap_deferred_clear(map, 0, 0, 0, sb->map_nr_alloc, index);
 		val = READ_ONCE(map->word);
 		if (val == (1UL << (map_depth - 1)) - 1)
 			goto next;
