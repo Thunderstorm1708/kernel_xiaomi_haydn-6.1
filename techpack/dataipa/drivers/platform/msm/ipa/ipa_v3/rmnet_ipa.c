@@ -2191,12 +2191,26 @@ static int ipa3_wwan_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
 	return rc;
 }
 
+/*
+ * Since 5.15 SIOCDEVPRIVATE..+15 reach only .ndo_siocdevprivate; .ndo_do_ioctl
+ * no longer sees them. netmgrd configures rmnet_ipa0 (data formats, which
+ * set up the WAN and low-latency pipes, QMAP mux channels) with
+ * RMNET_IOCTL_EXTENDED = SIOCDEVPRIVATE + 1, so every call failed with
+ * -EOPNOTSUPP on 6.1: no pipes, rmnet_ctl never ready, data calls failed.
+ */
+static int ipa3_wwan_siocdevprivate(struct net_device *dev, struct ifreq *ifr,
+				    void __user *data, int cmd)
+{
+	return ipa3_wwan_ioctl(dev, ifr, cmd);
+}
+
 static const struct net_device_ops ipa3_wwan_ops_ip = {
 	.ndo_open = ipa3_wwan_open,
 	.ndo_stop = ipa3_wwan_stop,
 	.ndo_start_xmit = ipa3_wwan_xmit,
 	.ndo_tx_timeout = ipa3_wwan_tx_timeout,
 	.ndo_do_ioctl = ipa3_wwan_ioctl,
+	.ndo_siocdevprivate = ipa3_wwan_siocdevprivate,
 	.ndo_change_mtu = ipa3_wwan_change_mtu,
 	.ndo_set_mac_address = 0,
 	.ndo_validate_addr = 0,

@@ -7635,3 +7635,15 @@ int hdd_ioctl(struct net_device *net_dev, struct ifreq *ifr, int cmd)
 	return errno;
 }
 
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
+/*
+ * 5.15+ routes SIOCDEVPRIVATE..+15 (the Android "driver" commands:
+ * SETSUSPENDMODE, COUNTRY, SETBAND, ...) only to .ndo_siocdevprivate.
+ */
+int hdd_siocdevprivate(struct net_device *dev, struct ifreq *ifr,
+		       void __user *data, int cmd)
+{
+	return hdd_ioctl(dev, ifr, cmd);
+}
+#endif
+
