@@ -3,6 +3,7 @@
  * Copyright (c) 2012-2020, The Linux Foundation. All rights reserved.
  */
 
+#include <linux/compat.h>
 #include "msm_vidc.h"
 #include "msm_vidc_internal.h"
 #include "msm_vidc_debug.h"
@@ -398,6 +399,17 @@ int msm_vidc_qbuf(void *instance, struct media_device *mdev,
 	inst->last_qbuf_time_ns = ktime_get_ns();
 
 	for (i = 0; i < b->length; i++) {
+		if (!b->m.planes[i].reserved[MSM_VIDC_BUFFER_FD])
+			pr_info_ratelimited("haydn-vidc: qbuf type %u idx %u mem %u compat %d p%u userptr %#lx len %u used %u rsv %u %u %u %u\n",
+				b->type, b->index, b->memory,
+				in_compat_syscall(), i,
+				b->m.planes[i].m.userptr,
+				b->m.planes[i].length,
+				b->m.planes[i].bytesused,
+				b->m.planes[i].reserved[0],
+				b->m.planes[i].reserved[1],
+				b->m.planes[i].reserved[2],
+				b->m.planes[i].reserved[3]);
 		b->m.planes[i].m.fd =
 				b->m.planes[i].reserved[MSM_VIDC_BUFFER_FD];
 		b->m.planes[i].data_offset =

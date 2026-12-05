@@ -14,6 +14,8 @@
 #include <linux/font.h>
 #include <linux/init.h>
 #include <linux/io.h>
+#include <linux/moduleparam.h>
+#include <linux/workqueue.h>
 #include <linux/serial_core.h>
 #include <linux/string.h>
 #include <asm/early_ioremap.h>
@@ -84,6 +86,27 @@ static void newline(void __iomem **line)
 	*line = line_map(cy);
 }
 
+static struct console *haydnfb_con;
+
+/*
+ * Drop the console once msm_drm owns the panel: the text is no longer
+ * visible, and 6.1 calls con->write with IRQs off, so a log flood
+ * (codec errors, logcat via logcap) kept a CPU drawing glyphs with
+ * interrupts disabled for seconds: touch SPI and glink timeouts, RCU
+ * expedited stalls, whole-UI freezes and heat.
+ */
+static unsigned int haydnfb_secs = 40;
+core_param(haydnfb_secs, haydnfb_secs, uint, 0444);
+
+static void haydnfb_off_fn(struct work_struct *w)
+{
+	if (haydnfb_con && (haydnfb_con->flags & CON_ENABLED)) {
+		pr_info("haydnfb: console off after %us\n", haydnfb_secs);
+		unregister_console(haydnfb_con);
+	}
+}
+static DECLARE_DELAYED_WORK(haydnfb_off_work, haydnfb_off_fn);
+
 static void haydnfb_write(struct console *con, const char *s, unsigned int n)
 {
 	void __iomem *line = line_map(cy);
@@ -132,6 +155,7 @@ static int __init haydnfb_setup(struct earlycon_device *dev, const char *opt)
 		line_unmap(line);
 	}
 	dev->con->write = haydnfb_write;
+	haydnfb_con = dev->con;
 	return 0;
 }
 EARLYCON_DECLARE(haydnfb, haydnfb_setup);
@@ -149,6 +173,8 @@ static int __init haydnfb_late_map(void)
 	console_lock();
 	fb_all = all;
 	console_unlock();
+	if (haydnfb_secs)
+		schedule_delayed_work(&haydnfb_off_work, haydnfb_secs * HZ);
 	return 0;
 }
 early_initcall(haydnfb_late_map);
