@@ -590,6 +590,18 @@ void msm_vidc_debugfs_update(struct msm_vidc_inst *inst,
 		s_vpr_e(inst->sid, "Invalid state in debugfs: %d\n", e);
 		break;
 	}
+
+	/*
+	 * haydn diag (YouTube decoder stalls with work pending): once a second
+	 * print the HFI buffer counters. After a stall the last line tells
+	 * whether the firmware holds inputs (etb > ebd) or outputs (ftb > fbd).
+	 */
+	if (!inst->haydn_ts || time_after(jiffies, inst->haydn_ts + HZ)) {
+		inst->haydn_ts = jiffies;
+		pr_info("haydn-vidc: %08x etb %d ebd %d ftb %d fbd %d\n",
+			inst->sid, inst->count.etb, inst->count.ebd,
+			inst->count.ftb, inst->count.fbd);
+	}
 }
 
 int msm_vidc_check_ratelimit(void)

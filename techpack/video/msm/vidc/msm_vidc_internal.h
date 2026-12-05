@@ -556,6 +556,7 @@ struct msm_vidc_inst {
 	void *priv;
 	struct msm_vidc_debug debug;
 	struct buf_count count;
+	unsigned long haydn_ts; /* diag: 1 s buffer counter print */
 	struct clock_data clk_data;
 	struct vidc_bus_vote_data bus_data;
 	enum msm_vidc_modes flags;
