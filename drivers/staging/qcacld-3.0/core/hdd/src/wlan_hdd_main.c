@@ -25,6 +25,7 @@
  */
 
 /* Include Files */
+#include <linux/version.h>
 #include <wbuff.h>
 #include "cfg_ucfg_api.h"
 #include <wlan_hdd_includes.h>
@@ -5531,6 +5532,54 @@ free_net_dev:
 	return NULL;
 }
 
+/*
+ * haydn 6.1: since 5.12 cfg80211 calls add/del_virtual_intf (and start_ap,
+ * vendor commands, ...) with the wiphy mutex held, and its NETDEV_REGISTER/
+ * NETDEV_UNREGISTER notifier takes that mutex again for a wdev it has not
+ * registered itself. A plain register_netdevice()/unregister_netdevice()
+ * from those callbacks deadlocks on the wiphy mutex with the RTNL held:
+ * creating the softAP interface froze every network operation (hotspot
+ * never came up, Wi-Fi settings hung). Use the cfg80211 helpers there, as
+ * the 6.1 qcacld does. The owner word of a non-RT mutex is the owning task
+ * with three flag bits.
+ */
+static bool hdd_wiphy_locked_by_current(struct hdd_adapter *adapter)
+{
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0)) && !defined(CONFIG_PREEMPT_RT)
+	struct wiphy *wiphy = adapter->wdev.wiphy;
+	unsigned long owner;
+
+	if (!wiphy)
+		return false;
+	owner = atomic_long_read(&wiphy->mtx.owner);
+	return (owner & ~0x07UL) == (unsigned long)current;
+#else
+	return false;
+#endif
+}
+
+static int hdd_register_netdevice(struct hdd_adapter *adapter,
+				  struct net_device *dev)
+{
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0))
+	if (dev->ieee80211_ptr && hdd_wiphy_locked_by_current(adapter))
+		return cfg80211_register_netdevice(dev);
+#endif
+	return register_netdevice(dev);
+}
+
+static void hdd_unregister_netdevice(struct hdd_adapter *adapter,
+				     struct net_device *dev)
+{
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 12, 0))
+	if (dev->ieee80211_ptr && hdd_wiphy_locked_by_current(adapter)) {
+		cfg80211_unregister_netdevice(dev);
+		return;
+	}
+#endif
+	unregister_netdevice(dev);
+}
+
 static QDF_STATUS hdd_register_interface(struct hdd_adapter *adapter, bool rtnl_held)
 {
 	struct net_device *dev = adapter->dev;
@@ -5550,7 +5599,7 @@ static QDF_STATUS hdd_register_interface(struct hdd_adapter *adapter, bool rtnl_
 			}
 		}
 
-		ret = register_netdevice(dev);
+		ret = hdd_register_netdevice(adapter, dev);
 		if (ret) {
 			hdd_err("register_netdevice(%s) failed, err = 0x%x",
 				dev->name, ret);
@@ -6262,7 +6311,7 @@ static void hdd_cleanup_adapter(struct hdd_context *hdd_ctx,
 
 	if (test_bit(NET_DEVICE_REGISTERED, &adapter->event_flags)) {
 		if (rtnl_held)
-			unregister_netdevice(dev);
+			hdd_unregister_netdevice(adapter, dev);
 		else
 			unregister_netdev(dev);
 		/*
