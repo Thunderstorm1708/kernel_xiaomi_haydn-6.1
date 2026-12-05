@@ -5559,6 +5559,8 @@ static void walt_init(struct work_struct *work)
 			 rd->pd);
 
 	hdr = register_sysctl_table(walt_base_table);
+	if (!register_sysctl("kernel", walt_kernel_compat_table))
+		pr_err("walt: /proc/sys/kernel compat tunables failed\n");
 	kmemleak_not_leak(hdr);
 
 	input_boost_init();
