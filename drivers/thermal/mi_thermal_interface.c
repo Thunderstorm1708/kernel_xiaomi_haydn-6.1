@@ -105,30 +105,41 @@ static int screen_state_for_thermal_callback(struct notifier_block *nb,
 	return NOTIFY_OK;
 }
 
+/*
+ * power_supply_notifier is an atomic chain (called under rcu_read_lock).
+ * Reading "online" from the usb psy goes to the ADSP over glink and
+ * sleeps, which blocked RCU grace periods (synchronize_rcu callers,
+ * system_server watchdog). Read it from a work item instead.
+ */
+static void usb_online_work_fn(struct work_struct *work)
+{
+	static struct power_supply *usb_psy;
+	union power_supply_propval ret = {0,};
+	int err;
+
+	if (!usb_psy)
+		usb_psy = power_supply_get_by_name("usb");
+	if (!usb_psy)
+		return;
+	err = power_supply_get_property(usb_psy, POWER_SUPPLY_PROP_ONLINE, &ret);
+	if (err) {
+		pr_err("usb online read error:%d\n", err);
+		return;
+	}
+	mi_thermal_dev.usb_online = ret.intval;
+	sysfs_notify(&mi_thermal_dev.dev->kobj, NULL, "usb_online");
+}
+static DECLARE_WORK(usb_online_work, usb_online_work_fn);
+
 static int usb_online_callback(struct notifier_block *nb,
 		unsigned long val, void *data)
 {
-	static struct power_supply *usb_psy;
 	struct power_supply *psy = data;
-	union power_supply_propval ret = {0,};
-	int err = 0;
 
 	if (strcmp(psy->desc->name, "usb"))
 		return NOTIFY_OK;
 
-	if (!usb_psy)
-		usb_psy = power_supply_get_by_name("usb");
-	if (usb_psy) {
-		err = power_supply_get_property(usb_psy,
-				POWER_SUPPLY_PROP_ONLINE, &ret);
-		if (err) {
-			pr_err("usb online read error:%d\n",err);
-			return err;
-		}
-		mi_thermal_dev.usb_online = ret.intval;
-		sysfs_notify(&mi_thermal_dev.dev->kobj, NULL, "usb_online");
-	}
-
+	schedule_work(&usb_online_work);
 	return NOTIFY_OK;
 }
 
@@ -178,6 +189,8 @@ static int __init mi_thermal_interface_init(void)
 static void __exit mi_thermal_interface_exit(void)
 {
 	mi_disp_unregister_client(&sm.thermal_notifier);
+	power_supply_unreg_notifier(&mi_thermal_dev.psy_nb);
+	cancel_work_sync(&usb_online_work);
 	destroy_thermal_message_node();
 }
 
