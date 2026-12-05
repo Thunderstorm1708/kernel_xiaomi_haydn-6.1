@@ -73,6 +73,9 @@ struct sde_fence_error_ctx {
 struct sde_fence_context {
 	unsigned int commit_count;
 	unsigned int done_count;
+	/* haydn diag: 1 s commit/signal rate of this timeline */
+	unsigned long haydn_ts;
+	unsigned int haydn_prep, haydn_sig;
 	uint32_t drm_id;
 	struct kref kref;
 	spinlock_t lock;

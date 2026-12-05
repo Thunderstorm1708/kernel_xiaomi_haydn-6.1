@@ -1044,6 +1044,27 @@ void sde_fence_deinit(struct sde_fence_context *ctx)
 	kref_put(&ctx->kref, sde_fence_destroy);
 }
 
+/*
+ * haydn diag (YouTube: decoder starves for output buffers for ~25 s while
+ * the video plane is on screen): once a second per timeline, print how many
+ * commits were prepared and how many were signalled, and how far done lags
+ * commit. Called with ctx->lock held.
+ */
+static void haydn_fence_rate(struct sde_fence_context *ctx)
+{
+	if (!ctx->haydn_ts)
+		ctx->haydn_ts = jiffies;
+	if (time_before(jiffies, ctx->haydn_ts + HZ))
+		return;
+	pr_info("haydn-fence: %s commit %u done %u lag %d | 1s: +%u prep +%u sig\n",
+		ctx->name, ctx->commit_count, ctx->done_count,
+		(int)(ctx->commit_count - ctx->done_count),
+		ctx->haydn_prep, ctx->haydn_sig);
+	ctx->haydn_ts = jiffies;
+	ctx->haydn_prep = 0;
+	ctx->haydn_sig = 0;
+}
+
 void sde_fence_prepare(struct sde_fence_context *ctx)
 {
 	unsigned long flags;
@@ -1053,6 +1074,8 @@ void sde_fence_prepare(struct sde_fence_context *ctx)
 	} else {
 		spin_lock_irqsave(&ctx->lock, flags);
 		++ctx->commit_count;
+		ctx->haydn_prep++;
+		haydn_fence_rate(ctx);
 		spin_unlock_irqrestore(&ctx->lock, flags);
 	}
 }
@@ -1186,6 +1209,8 @@ void sde_fence_signal(struct sde_fence_context *ctx, ktime_t ts,
 		}
 	} else if ((int)(ctx->done_count - ctx->commit_count) < 0) {
 		++ctx->done_count;
+		ctx->haydn_sig++;
+		haydn_fence_rate(ctx);
 		SDE_DEBUG("fence_signal:done count:%d commit count:%d\n",
 					ctx->done_count, ctx->commit_count);
 	} else {
