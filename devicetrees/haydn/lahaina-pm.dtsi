@@ -130,27 +130,23 @@
 		reg = <0xb221200 0x60>;
 	};
 
-	subsystem-sleep-stats {
-		compatible = "qcom,subsystem-sleep-stats";
+	/*
+	 * 6.1 qcom_stats covers what msm-5.10 split over subsystem-sleep-stats,
+	 * rpmh-sleep-stats and ddr-stats. v3: DDR freqsync and DRV DDR votes
+	 * through AOP, as the msm-5.10 driver did on lahaina.
+	 */
+	sram@c3f0000 {
+		compatible = "qcom,rpmh-stats-v3";
 		reg = <0xc3f0000 0x400>;
-	};
-
-	soc-sleep-stats@c3f0000 {
-		compatible = "qcom,rpmh-sleep-stats";
-		reg = <0xc3f0000 0x400>;
-	};
-
-	ddr-stats@c300000 {
-		compatible = "qcom,ddr-stats";
-		reg = <0xc300000 0x1000>, <0xc3f001c 0x4>;
-		reg-names = "phys_addr_base", "offset_addr";
-		mboxes = <&qmp_aop 0>;
+		qcom,qmp = <&aoss_qmp>;
+		ss-name = "modem", "adsp", "adsp_island",
+			  "cdsp", "slpi", "slpi_island",
+			  "apss";
 	};
 
 	sys-pm-vx@c320000 {
 		compatible = "qcom,sys-pm-violators", "qcom,sys-pm-lahaina";
 		reg = <0xc320000 0x0400>;
-		mboxes = <&qmp_aop 0>;
-		mbox-names = "aop";
+		qcom,qmp = <&aoss_qmp>;
 	};
 };

@@ -2,6 +2,8 @@
 
 &soc {
 	pcie0: qcom,pcie@1c00000 {
+		/* 6.1 OF PCI range parsing needs it, else "non-prefetchable memory resource required" */
+		device_type = "pci";
 		compatible = "qcom,pci-msm";
 
 		reg = <0x01c00000 0x3000>,
@@ -45,11 +47,11 @@
 				&pcie0_clkreq_sleep
 				&pcie0_wake_default>;
 
-		gdsc-vdd-supply = <&gcc_pcie_0_gdsc>;
-		vreg-1p8-supply = <&pm8350_l6>;
+		gdsc-core-vdd-supply = <&gcc_pcie_0_gdsc>;
+		vreg-1p2-supply = <&pm8350_l6>;
 		vreg-0p9-supply = <&pm8350_l5>;
 		vreg-cx-supply = <&VDD_CX_LEVEL>;
-		qcom,vreg-1p8-voltage-level = <1200000 1200000 15000>;
+		qcom,vreg-1p2-voltage-level = <1200000 1200000 15000>;
 		qcom,vreg-0p9-voltage-level = <880000 880000 47900>;
 		qcom,vreg-cx-voltage-level = <RPMH_REGULATOR_LEVEL_MAX
 						RPMH_REGULATOR_LEVEL_NOM 0>;
@@ -84,23 +86,33 @@
 			<&clock_gcc GCC_AGGRE_NOC_PCIE_1_AXI_CLK>,
 			<&clock_gcc GCC_PCIE_0_PIPE_CLK_SRC>,
 			<&clock_gcc PCIE_0_PIPE_CLK>;
-		clock-names = "pcie_0_pipe_clk", "pcie_0_ref_clk_src",
-				"pcie_0_aux_clk", "pcie_0_cfg_ahb_clk",
-				"pcie_0_mstr_axi_clk", "pcie_0_slv_axi_clk",
-				"pcie_0_ldo", "pcie_0_slv_q2a_axi_clk",
-				"pcie_tbu_clk", "pcie_phy_refgen_clk",
+		/*
+		 * 6.1 pci-msm binding: generic clock names (it looks up
+		 * pcie_pipe_clk, pcie_ref_clk_src, pcie_rate_change_clk, ...),
+		 * one clock-frequency and clock-suppressible entry per clock.
+		 * The 5.x max-clock-frequency-hz table failed the probe:
+		 * "mismatch between number of clock and frequency entries".
+		 * Supplies too: 6.1 names the GDSC gdsc-core-vdd and the 1.2 V
+		 * PHY rail (pm8350 L6, called vreg-1p8 on 5.x) vreg-1p2;
+		 * with the old names the GDSC was a dummy and vreg-1p2, which is
+		 * required, was missing, so the RC never probed.
+		 */
+		clock-names = "pcie_pipe_clk", "pcie_ref_clk_src",
+				"pcie_aux_clk", "pcie_cfg_ahb_clk",
+				"pcie_mstr_axi_clk", "pcie_slv_axi_clk",
+				"pcie_clkref_en", "pcie_slv_q2a_axi_clk",
+				"pcie_tbu_clk", "pcie_rate_change_clk",
 				"pcie_ddrss_sf_tbu_clk",
 				"pcie_aggre_noc_0_axi_clk",
 				"pcie_aggre_noc_1_axi_clk", "pcie_pipe_clk_mux",
 				"pcie_pipe_clk_ext_src";
-		max-clock-frequency-hz = <0>, <0>, <19200000>, <0>, <0>, <0>,
-					<0>, <0>, <0>, <0>, <100000000>, <0>,
-					<0>, <0>, <0>, <0>;
+		clock-frequency = <0>, <0>, <19200000>, <0>, <0>, <0>, <0>, <0>, <0>, <100000000>, <0>, <0>, <0>, <0>, <0>;
+		clock-suppressible = <0>, <0>, <0>, <0>, <0>, <0>, <1>, <0>, <0>, <0>, <0>, <0>, <0>, <0>, <0>;
 
 		resets = <&clock_gcc GCC_PCIE_0_BCR>,
 			<&clock_gcc GCC_PCIE_0_PHY_BCR>;
 		reset-names = "pcie_0_core_reset",
-				"pcie_0_phy_reset";
+				"pcie_phy_reset";
 
 		dma-coherent;
 		qcom,smmu-sid-base = <0x1c00>;
@@ -249,6 +261,8 @@
 	};
 
 	pcie1: qcom,pcie@1c08000 {
+		/* 6.1 OF PCI range parsing needs it, else "non-prefetchable memory resource required" */
+		device_type = "pci";
 		compatible = "qcom,pci-msm";
 
 		reg = <0x01c08000 0x3000>,
@@ -287,11 +301,11 @@
 				&pcie1_clkreq_default
 				&pcie1_wake_default>;
 
-		gdsc-vdd-supply = <&gcc_pcie_1_gdsc>;
-		vreg-1p8-supply = <&pm8350_l6>;
+		gdsc-core-vdd-supply = <&gcc_pcie_1_gdsc>;
+		vreg-1p2-supply = <&pm8350_l6>;
 		vreg-0p9-supply = <&pm8350_l5>;
 		vreg-cx-supply = <&VDD_CX_LEVEL>;
-		qcom,vreg-1p8-voltage-level = <1200000 1200000 25000>;
+		qcom,vreg-1p2-voltage-level = <1200000 1200000 25000>;
 		qcom,vreg-0p9-voltage-level = <880000 880000 99000>;
 		qcom,vreg-cx-voltage-level = <RPMH_REGULATOR_LEVEL_MAX
 						RPMH_REGULATOR_LEVEL_NOM 0>;
@@ -325,22 +339,32 @@
 			<&clock_gcc GCC_AGGRE_NOC_PCIE_1_AXI_CLK>,
 			<&clock_gcc GCC_PCIE_1_PIPE_CLK_SRC>,
 			<&clock_gcc PCIE_1_PIPE_CLK>;
-		clock-names = "pcie_1_pipe_clk", "pcie_1_ref_clk_src",
-				"pcie_1_aux_clk", "pcie_1_cfg_ahb_clk",
-				"pcie_1_mstr_axi_clk", "pcie_1_slv_axi_clk",
-				"pcie_1_ldo", "pcie_1_slv_q2a_axi_clk",
-				"pcie_tbu_clk", "pcie_phy_refgen_clk",
+		/*
+		 * 6.1 pci-msm binding: generic clock names (it looks up
+		 * pcie_pipe_clk, pcie_ref_clk_src, pcie_rate_change_clk, ...),
+		 * one clock-frequency and clock-suppressible entry per clock.
+		 * The 5.x max-clock-frequency-hz table failed the probe:
+		 * "mismatch between number of clock and frequency entries".
+		 * Supplies too: 6.1 names the GDSC gdsc-core-vdd and the 1.2 V
+		 * PHY rail (pm8350 L6, called vreg-1p8 on 5.x) vreg-1p2;
+		 * with the old names the GDSC was a dummy and vreg-1p2, which is
+		 * required, was missing, so the RC never probed.
+		 */
+		clock-names = "pcie_pipe_clk", "pcie_ref_clk_src",
+				"pcie_aux_clk", "pcie_cfg_ahb_clk",
+				"pcie_mstr_axi_clk", "pcie_slv_axi_clk",
+				"pcie_clkref_en", "pcie_slv_q2a_axi_clk",
+				"pcie_tbu_clk", "pcie_rate_change_clk",
 				"pcie_ddrss_sf_tbu_clk",
 				"pcie_aggre_noc_1_axi_clk", "pcie_pipe_clk_mux",
 				"pcie_pipe_clk_ext_src";
-		max-clock-frequency-hz = <0>, <0>, <19200000>, <0>, <0>, <0>,
-					<0>, <0>, <0>, <0>, <100000000>, <0>,
-					<0>, <0>, <0>;
+		clock-frequency = <0>, <0>, <19200000>, <0>, <0>, <0>, <0>, <0>, <0>, <100000000>, <0>, <0>, <0>, <0>;
+		clock-suppressible = <0>, <0>, <0>, <0>, <0>, <0>, <1>, <0>, <0>, <0>, <0>, <0>, <0>, <0>;
 
 		resets = <&clock_gcc GCC_PCIE_1_BCR>,
 			<&clock_gcc GCC_PCIE_1_PHY_BCR>;
 		reset-names = "pcie_1_core_reset",
-				"pcie_1_phy_reset";
+				"pcie_phy_reset";
 
 		dma-coherent;
 		qcom,smmu-sid-base = <0x1c80>;
