@@ -598,10 +598,10 @@ void msm_vidc_debugfs_update(struct msm_vidc_inst *inst,
 	 */
 	if (!inst->haydn_ts || time_after(jiffies, inst->haydn_ts + HZ)) {
 		inst->haydn_ts = jiffies;
-		pr_info("haydn-vidc: %08x etb %d ebd %d ftb %d fbd %d ro %d rbr-held %d rbr-sent %d\n",
+		pr_info("haydn-vidc: %08x etb %d ebd %d ftb %d fbd %d ro %d rbr-held %d rbr-sent %d qout %d\n",
 			inst->sid, inst->count.etb, inst->count.ebd,
 			inst->count.ftb, inst->count.fbd, inst->haydn_ro,
-			inst->haydn_rbr_held, inst->haydn_rbr_sent);
+			inst->haydn_rbr_held, inst->haydn_rbr_sent, inst->haydn_qout);
 	}
 }
 

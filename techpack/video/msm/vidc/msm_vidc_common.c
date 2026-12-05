@@ -2886,6 +2886,17 @@ bool is_batching_allowed(struct msm_vidc_inst *inst)
 		fps <= maxfps &&
 		msm_vidc_get_mbs_per_frame(inst) <= maxmbs);
 
+	/*
+	 * haydn 6.1: no decode batching. With batching the driver keeps
+	 * client output buffers back (deferred) until a batch fills or the
+	 * batch timer runs; together with output buffers held for a release
+	 * reference (RBR) the firmware was left with one output buffer and
+	 * four undecoded inputs, went idle and power-collapsed, and YouTube
+	 * froze for 30-60 s (diag #97/#98: etb-ebd 4, ftb-fbd 1, 36+ RBR holds).
+	 * Batching only saves power by grouping firmware calls.
+	 */
+	enable = 0;
+
 	s_vpr_hp(inst->sid, "%s: batching %s\n",
 		__func__, enable ? "enabled" : "disabled");
 

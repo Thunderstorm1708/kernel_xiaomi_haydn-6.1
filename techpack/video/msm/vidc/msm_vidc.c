@@ -397,6 +397,8 @@ int msm_vidc_qbuf(void *instance, struct media_device *mdev,
 		goto unlock;
 	}
 	inst->last_qbuf_time_ns = ktime_get_ns();
+	if (b->type == OUTPUT_MPLANE)
+		inst->haydn_qout++;
 
 	for (i = 0; i < b->length; i++) {
 		if (!b->m.planes[i].reserved[MSM_VIDC_BUFFER_FD])
