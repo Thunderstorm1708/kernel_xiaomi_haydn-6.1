@@ -1030,19 +1030,13 @@ void snd_soc_pcm_component_delay(struct snd_pcm_substream *substream,
 	 * just the maximum of all Components.
 	 */
 	for_each_rtd_components(rtd, i, component) {
-#ifdef CONFIG_AUDIO_QGKI
 		/*
-		 * msm-5.4: a platform delay_blk callback (blocking query of the
-		 * DSP path delay) replaces the per-component delays
+		 * msm platform delay_blk (q6asm_get_path_delay) sends an APR
+		 * command and sleeps; .pointer runs under the stream spinlock,
+		 * so it must not be called here ("scheduling while atomic",
+		 * ADSP timeouts, frozen system on media playback). msm-5.10
+		 * never called it either.
 		 */
-		if (component->driver->delay_blk) {
-			delay = component->driver->delay_blk(substream,
-					asoc_rtd_to_cpu(rtd, 0));
-			if (delay > 0)
-				*cpu_delay = max(*cpu_delay, delay);
-			continue;
-		}
-#endif
 		if (!component->driver->delay)
 			continue;
 
