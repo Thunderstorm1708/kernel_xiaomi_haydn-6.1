@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config HAYDN_SUBSYS_COMPAT
+	bool "haydn: msm-5.4 /sys/bus/msm_subsys for the 5.4 vendor userspace"
+	help
+	  The lahaina 5.4 vendor userspace (libmdmdetect, pm-service, RIL,
+	  netmgrd) finds the DSPs through /sys/bus/msm_subsys/devices/subsysN
+	  and votes for them through /dev/subsys_<name>. 6.1 uses remoteproc
+	  and has neither; this provides them so the modem and mobile data
+	  come up.
