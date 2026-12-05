@@ -101,6 +101,14 @@ enum {
 	AOSS_DRV_NAME,
 };
 
+/* from msm-5.10; lahaina has no AOSS DRV list */
+static const char * const drv_names_lahaina[][MAX_DRV_NAMES] = {
+	[CXPC_DRV_NAME] = {"TZ", "HYP", "HLOS", "L3", "SECPROC", "AUDIO", "SENSOR", "AOP",
+			"DEBUG", "GPU", "DISPLAY", "COMPUTE", "MDM SW", "MDM HW", "WLAN RF",
+			"WLAN BB", "DDR AUX", "ARC CPRF", ""},
+	[AOSS_DRV_NAME] = {""},
+};
+
 static const char * const drv_names_kalama[][MAX_DRV_NAMES] = {
 	[CXPC_DRV_NAME] = {"TZ", "HYP", "HLOS", "L3", "SECPROC", "AUDIO", "AOP", "DEBUG",
 			"GPU", "DISPLAY", "COMPUTE_DSP", "TME_SW", "TME_HW", "MDM SW",
@@ -560,6 +568,8 @@ static void vx_create_debug_nodes(struct dentry *root, struct vx_platform_data *
 }
 
 static const struct of_device_id drv_match_table[] = {
+	{ .compatible = "qcom,sys-pm-lahaina",
+	  .data = drv_names_lahaina },
 	{ .compatible = "qcom,sys-pm-kalama",
 	  .data = drv_names_kalama },
 	{ .compatible = "qcom,sys-pm-pineapple",

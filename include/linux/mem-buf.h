@@ -138,10 +138,15 @@ static inline struct gh_sgl_desc *mem_buf_get_sgl(void *membuf)
 {
 	return ERR_PTR(-EINVAL);
 }
+/* haydn: mem-buf-ids.c (mem_buf_dev) defines it without the mem_buf core */
+#if IS_ENABLED(CONFIG_QCOM_MEM_BUF_DEV)
+int mem_buf_current_vmid(void);
+#else
 static inline int mem_buf_current_vmid(void)
 {
 	return -EINVAL;
 }
+#endif
 
 static inline u32 gh_rm_default_trans_type(void)
 {

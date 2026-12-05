@@ -54,6 +54,32 @@ union crypto_cfg {
 static bool qti_hwkm_init_done;
 static int offset;
 
+#if IS_ENABLED(CONFIG_QTI_HW_KEY_MANAGER_V1)
+/*
+ * HWKM v1 (lahaina): set up the ICE slave and the TP key once, with the
+ * HWKM clock already on, from both the program-key and the raw-secret
+ * paths, as msm-5.10 did. 6.1 ran qti_hwkm_init() before the clock was
+ * enabled and never from derive_raw_secret: reads of the encrypted
+ * userdata then failed with UFS OCS 9 (invalid crypto config) and
+ * /data did not mount.
+ */
+static int crypto_qti_hwkm_v1_init_once(const struct ice_mmio_data *mmio_data)
+{
+	int err;
+
+	if (qti_hwkm_init_done)
+		return 0;
+	err = qti_hwkm_init(mmio_data);
+	if (err) {
+		pr_err("%s: Error with HWKM init %d\n", __func__, err);
+		return -EINVAL;
+	}
+	qti_hwkm_init_done = true;
+	offset = 0;
+	return 0;
+}
+#endif
+
 static void print_key(const struct blk_crypto_key *key,
 				unsigned int slot)
 {
@@ -194,6 +220,12 @@ static int crypto_qti_program_key_v1(const struct ice_mmio_data *mmio_data,
 		return err_program;
 	}
 
+	err_program = crypto_qti_hwkm_v1_init_once(mmio_data);
+	if (err_program) {
+		qti_hwkm_clocks(false);
+		return err_program;
+	}
+
 	/* Failsafe, clear GP_KEYSLOT incase it is not empty for any reason */
 	err_clear = crypto_qti_hwkm_evict_slot_v1(GP_KEYSLOT, false);
 	if (err_clear && (err_clear != SLOT_EMPTY_ERROR)) {
@@ -326,7 +358,7 @@ int crypto_qti_program_key(const struct ice_mmio_data *mmio_data,
 #if IS_ENABLED(CONFIG_QTI_HW_KEY_MANAGER)
 	if (qti_hwkm_init_required(mmio_data) || !qti_hwkm_is_ice_tpkey_set(mmio_data)) {
 #elif IS_ENABLED(CONFIG_QTI_HW_KEY_MANAGER_V1)
-	if (!qti_hwkm_init_done) {
+	if (0) {	/* v1: done with clocks on, in crypto_qti_program_key_v1 */
 #endif
 		err = qti_hwkm_init(mmio_data);
 		if (err) {
@@ -418,6 +450,7 @@ EXPORT_SYMBOL(crypto_qti_disable_platform);
 
 #if IS_ENABLED(CONFIG_QTI_HW_KEY_MANAGER_V1)
 static int crypto_qti_derive_raw_secret_platform_v1(
+				const struct ice_mmio_data *mmio_data,
 				const u8 *wrapped_key,
 				unsigned int wrapped_key_size, u8 *secret,
 				unsigned int secret_size)
@@ -455,6 +488,12 @@ static int crypto_qti_derive_raw_secret_platform_v1(
 	if (err_program) {
 		pr_err("%s: Error enabling clocks %d\n", __func__,
 							err_program);
+		return err_program;
+	}
+
+	err_program = crypto_qti_hwkm_v1_init_once(mmio_data);
+	if (err_program) {
+		qti_hwkm_clocks(false);
 		return err_program;
 	}
 
@@ -540,7 +579,7 @@ int crypto_qti_derive_raw_secret_platform(const struct ice_mmio_data *mmio_data,
 	int err = 0;
 
 #if IS_ENABLED(CONFIG_QTI_HW_KEY_MANAGER_V1)
-	return crypto_qti_derive_raw_secret_platform_v1(wrapped_key,
+	return crypto_qti_derive_raw_secret_platform_v1(mmio_data, wrapped_key,
 		wrapped_key_size, secret, secret_size);
 #endif
 	if (!qti_hwkm_init_done) {

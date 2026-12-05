@@ -1125,11 +1125,29 @@ static void msm_gpio_irq_enable(struct irq_data *d)
 
 	gpiochip_enable_irq(gc, d->hwirq);
 
-	if (d->parent_data)
+	/*
+	 * haydn: as msm-5.4 did, clear an interrupt that may be latched
+	 * before the line is enabled. GPIOs routed to the PDC are
+	 * direct-connect interrupts to the GIC: disabling the line at the PDC
+	 * does not stop the GIC from latching it, so a stale pending state
+	 * (e.g. from a device powered down for suspend) fires the moment the
+	 * line is enabled again on resume. For TLMM-only lines, ack the
+	 * latched status before unmasking.
+	 */
+	if (d->parent_data) {
+		irq_chip_set_parent_state(d, IRQCHIP_STATE_PENDING, false);
 		irq_chip_enable_parent(d);
+	}
 
-	if (!test_bit(d->hwirq, pctrl->skip_wake_irqs))
+	if (!test_bit(d->hwirq, pctrl->skip_wake_irqs)) {
+		const struct msm_pingroup *g = &pctrl->soc->groups[d->hwirq];
+		unsigned long flags;
+
+		raw_spin_lock_irqsave(&pctrl->lock, flags);
+		msm_ack_intr_status(pctrl, g);
+		raw_spin_unlock_irqrestore(&pctrl->lock, flags);
 		msm_gpio_irq_unmask(d);
+	}
 }
 
 static void msm_gpio_irq_disable(struct irq_data *d)
@@ -1672,9 +1690,13 @@ static const struct irq_chip msm_gpio_irq_chip = {
 	.irq_set_irqchip_state = msm_gpio_irq_set_irqchip_state,
 	.irq_get_irqchip_state = msm_gpio_irq_get_irqchip_state,
 	.irq_set_vcpu_affinity	= msm_gpio_irq_set_vcpu_affinity,
+	/*
+	 * haydn: no IRQCHIP_ENABLE_WAKEUP_ON_SUSPEND, as in msm-5.4: do not let
+	 * the IRQ core unmask wake GPIO IRQs that their drivers disabled for
+	 * suspend (see qcom-pdc.c).
+	 */
 	.flags			= (IRQCHIP_MASK_ON_SUSPEND |
 				   IRQCHIP_SET_TYPE_MASKED |
-				   IRQCHIP_ENABLE_WAKEUP_ON_SUSPEND |
 				   IRQCHIP_IMMUTABLE),
 };
 
