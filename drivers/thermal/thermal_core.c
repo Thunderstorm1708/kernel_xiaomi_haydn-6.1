@@ -627,6 +627,15 @@ int thermal_zone_bind_cooling_device(struct thermal_zone_device *tz,
 	/* lower default 0, upper default max_state */
 	lower = lower == THERMAL_NO_LIMIT ? 0 : lower;
 	upper = upper == THERMAL_NO_LIMIT ? cdev->max_state : upper;
+	/*
+	 * QTI device trees (lahaina) use THERMAL_MAX_LIMIT (THERMAL_NO_LIMIT
+	 * - 1) for "the cooling device's highest state"; without this every
+	 * such map failed with -EINVAL ("Failed to bind ... : -22").
+	 */
+	if (lower == THERMAL_NO_LIMIT - 1)
+		lower = cdev->max_state;
+	if (upper == THERMAL_NO_LIMIT - 1)
+		upper = cdev->max_state;
 
 	if (lower > upper || upper > cdev->max_state)
 		return -EINVAL;
@@ -769,10 +778,15 @@ static void thermal_release(struct device *dev)
 	}
 }
 
-static struct class thermal_class = {
+/*
+ * not static: the Xiaomi thermal_message node (thermal_message.c) and
+ * mi_thermal_interface (a module) use it
+ */
+struct class thermal_class = {
 	.name = "thermal",
 	.dev_release = thermal_release,
 };
+EXPORT_SYMBOL_GPL(thermal_class);
 
 static inline
 void print_bind_err_msg(struct thermal_zone_device *tz,
@@ -1474,8 +1488,17 @@ static int thermal_pm_notify(struct notifier_block *nb,
 				continue;
 
 			thermal_zone_device_init(tz);
-			thermal_zone_device_update(tz,
-						   THERMAL_EVENT_UNSPECIFIED);
+			/*
+			 * Re-evaluate the zone from its poll work instead of
+			 * here. Reading every zone synchronously in the PM
+			 * notifier includes ~26 modem QMI sensors (100 ms
+			 * timeout each, several absent on haydn) and held up
+			 * every resume or aborted suspend by 4-7 s, which is
+			 * how long the screen took to wake (upstream later made
+			 * this asynchronous too).
+			 */
+			mod_delayed_work(system_freezable_power_efficient_wq,
+					 &tz->poll_queue, 0);
 		}
 		break;
 	default:
@@ -1503,6 +1526,11 @@ static int __init thermal_init(void)
 	result = class_register(&thermal_class);
 	if (result)
 		goto unregister_governors;
+
+#ifdef CONFIG_MI_THERMAL_MESSAGE
+	if (thermal_message_node_create())
+		pr_warn("Thermal: failed to create thermal_message node\n");
+#endif
 
 	result = register_pm_notifier(&thermal_pm_nb);
 	if (result)
