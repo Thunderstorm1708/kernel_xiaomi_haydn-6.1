@@ -18,6 +18,8 @@
 #include <linux/sysfs.h>
 #include <linux/of.h>
 #include <linux/of_platform.h>
+#include <linux/fs.h>
+#include <linux/miscdevice.h>
 
 /*
  * Same sysfs paths as msm-5.4 lahaina: the vendor SELinux policy labels
@@ -36,6 +38,32 @@ static const struct {
 	{ "slpi", "5c00000.qcom,ssc", 4 },
 	{ "cdsp", "98900000.qcom,turing", 1 },
 };
+
+/*
+ * msm-5.4 /dev/subsys_<name>: the peripheral manager (pm-service) only
+ * lists a peripheral whose node it can open ("PerMgrSrv: No such
+ * peripheral modem" -> QCRIL and the data stack never register for the
+ * modem). open() was a power-up vote (subsystem_get), release() the drop;
+ * remoteproc keeps the DSPs up on 6.1, so both are no-ops here.
+ */
+static int haydn_subsys_open(struct inode *inode, struct file *file)
+{
+	return 0;
+}
+
+static int haydn_subsys_release_fd(struct inode *inode, struct file *file)
+{
+	return 0;
+}
+
+static const struct file_operations haydn_subsys_fops = {
+	.owner = THIS_MODULE,
+	.open = haydn_subsys_open,
+	.release = haydn_subsys_release_fd,
+	.llseek = noop_llseek,
+};
+
+static struct miscdevice haydn_subsys_misc[4];
 
 static void haydn_parent_release(struct device *dev)
 {
@@ -177,6 +205,15 @@ static int __init haydn_subsys_compat_init(void)
 			put_device(&s->dev);
 			pr_err("haydn-subsys: %s: %d\n", haydn_subsys[i].name, ret);
 		}
+
+		haydn_subsys_misc[i].minor = MISC_DYNAMIC_MINOR;
+		haydn_subsys_misc[i].name = kasprintf(GFP_KERNEL, "subsys_%s",
+						      haydn_subsys[i].name);
+		haydn_subsys_misc[i].fops = &haydn_subsys_fops;
+		if (haydn_subsys_misc[i].name &&
+		    misc_register(&haydn_subsys_misc[i]))
+			pr_err("haydn-subsys: /dev/%s failed\n",
+			       haydn_subsys_misc[i].name);
 	}
 	return 0;
 }
