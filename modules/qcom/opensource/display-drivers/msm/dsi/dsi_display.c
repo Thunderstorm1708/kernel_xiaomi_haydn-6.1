@@ -8,6 +8,8 @@
 #include <linux/of.h>
 #include <linux/of_gpio.h>
 #include <linux/err.h>
+
+#include <drm/mi_disp_notifier.h>
 #include <linux/version.h>
 #include <linux/ktime.h>
 
@@ -23,6 +25,7 @@
 #include "dsi_pwr.h"
 #include "sde_dbg.h"
 #include "dsi_parser.h"
+#include "mi_dsi_display.h"
 
 #define to_dsi_display(x) container_of(x, struct dsi_display, host)
 #define INT_BASE_10 10
@@ -412,7 +415,7 @@ end:
 	dsi_panel_release_panel_lock(display->panel);
 }
 
-static irqreturn_t dsi_display_panel_te_irq_handler(int irq, void *data)
+static irqreturn_t __maybe_unused dsi_display_panel_te_irq_handler(int irq, void *data)
 {
 	struct dsi_display *display = (struct dsi_display *)data;
 
@@ -477,24 +480,19 @@ static void dsi_display_register_te_irq(struct dsi_display *display)
 	}
 
 	init_completion(&display->esd_te_gate);
-	te_irq = gpio_to_irq(display->disp_te_gpio);
-
-	/* Avoid deferred spurious irqs with disable_irq() */
-	irq_set_status_flags(te_irq, IRQ_DISABLE_UNLAZY);
-
-	rc = devm_request_irq(dev, te_irq, dsi_display_panel_te_irq_handler,
-			      IRQF_TRIGGER_FALLING | IRQF_ONESHOT,
-			      "TE_GPIO", display);
-	if (rc) {
-		DSI_ERR("TE request_irq failed for ESD rc:%d\n", rc);
-		irq_clear_status_flags(te_irq, IRQ_DISABLE_UNLAZY);
-		goto error;
-	}
-
-	disable_irq(te_irq);
+	/*
+	 * haydn (lahaina): requesting the panel TE GPIO (GPIO 82, PDC 140)
+	 * as an interrupt makes msm_gpio_irq_reqres() mux it to the GPIO
+	 * function, away from mdp_vsync, and on 5.10 this hung the SoC
+	 * inside devm_request_irq() during display probe. Keep the pin on
+	 * mdp_vsync and fall back to non-TE ESD checking.
+	 * Found by xiaomi-lahaina-devs/5.10-sm8350-H (Saffron).
+	 */
+	te_irq = 0;
+	(void)te_irq;
 	display->is_te_irq_enabled = false;
-
-	return;
+	rc = -EOPNOTSUPP;
+	goto error;
 
 error:
 	/* disable the TE based ESD check */
@@ -1349,6 +1347,8 @@ int dsi_display_set_power(struct drm_connector *connector,
 		int power_mode, void *disp)
 {
 	struct dsi_display *display = disp;
+	struct mi_disp_notifier notify_data;
+	int disp_id = 0;
 	int rc = 0;
 
 	if (!display || !display->panel) {
@@ -1356,17 +1356,29 @@ int dsi_display_set_power(struct drm_connector *connector,
 		return -EINVAL;
 	}
 
+	disp_id = mi_get_disp_id(display);
+
+	notify_data.data = &power_mode;
+	notify_data.disp_id = disp_id;
+
 	switch (power_mode) {
 	case SDE_MODE_DPMS_LP1:
+		mi_disp_notifier_call_chain(MI_DISP_DPMS_EARLY_EVENT, &notify_data);
 		rc = dsi_panel_set_lp1(display->panel);
+		mi_disp_notifier_call_chain(MI_DISP_DPMS_EVENT, &notify_data);
 		break;
 	case SDE_MODE_DPMS_LP2:
+		mi_disp_notifier_call_chain(MI_DISP_DPMS_EARLY_EVENT, &notify_data);
 		rc = dsi_panel_set_lp2(display->panel);
+		mi_disp_notifier_call_chain(MI_DISP_DPMS_EVENT, &notify_data);
 		break;
 	case SDE_MODE_DPMS_ON:
 		if ((display->panel->power_mode == SDE_MODE_DPMS_LP1) ||
-			(display->panel->power_mode == SDE_MODE_DPMS_LP2))
+			(display->panel->power_mode == SDE_MODE_DPMS_LP2)) {
+			mi_disp_notifier_call_chain(MI_DISP_DPMS_EARLY_EVENT, &notify_data);
 			rc = dsi_panel_set_nolp(display->panel);
+			mi_disp_notifier_call_chain(MI_DISP_DPMS_EVENT, &notify_data);
+		}
 		break;
 	case SDE_MODE_DPMS_OFF:
 	default:
@@ -5894,6 +5906,8 @@ static int dsi_display_bind(struct device *dev,
 
 	msm_register_vm_event(master, dev, &vm_event_ops, (void *)display);
 
+	mi_dsi_display_sysfs_init(display);
+
 	goto error;
 
 error_host_deinit:
@@ -5966,6 +5980,8 @@ static void dsi_display_unbind(struct device *dev,
 
 	atomic_set(&display->clkrate_change_pending, 0);
 	(void)dsi_display_debugfs_deinit(display);
+
+	mi_dsi_display_sysfs_deinit(display);
 
 	mutex_unlock(&display->display_lock);
 }
@@ -6104,6 +6120,8 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 
 	if (!strcmp(display->display_type, "secondary"))
 		index = DSI_SECONDARY;
+
+	display->display_selection_type = index;
 
 	boot_disp = &boot_displays[index];
 	node = pdev->dev.of_node;
@@ -7415,8 +7433,10 @@ exit:
 	rc = 0;
 
 error:
-	if (rc)
+	if (rc) {
 		kfree(display->modes);
+		display->modes = NULL;
+	}
 
 	mutex_unlock(&display->display_lock);
 	return rc;
@@ -7958,10 +7978,33 @@ int dsi_display_set_mode(struct dsi_display *display,
 			timing.h_active, timing.v_active, timing.refresh_rate,
 			adj_mode.priv_info->clk_rate_hz);
 
+	if (display->panel->cur_mode->timing.refresh_rate !=
+			timing.refresh_rate)
+		mi_dsi_display_notify_fps(display, timing.refresh_rate);
+
 	memcpy(display->panel->cur_mode, &adj_mode, sizeof(adj_mode));
 error:
 	mutex_unlock(&display->display_lock);
 	return rc;
+}
+
+int dsi_display_get_fps(struct dsi_display *display, u32 *fps)
+{
+	int ret = 0;
+
+	if (!display || !display->panel) {
+		DSI_ERR("Invalid display/panel ptr\n");
+		return -EINVAL;
+	}
+
+	mutex_lock(&display->display_lock);
+	if (display->panel->cur_mode)
+		*fps = display->panel->cur_mode->timing.refresh_rate;
+	else
+		ret = -EINVAL;
+	mutex_unlock(&display->display_lock);
+
+	return ret;
 }
 
 int dsi_display_set_tpg_state(struct dsi_display *display, bool enable,

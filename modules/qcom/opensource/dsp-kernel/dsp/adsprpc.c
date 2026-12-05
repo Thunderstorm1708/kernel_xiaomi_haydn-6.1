@@ -1190,9 +1190,21 @@ static int set_buffer_secure_type(struct fastrpc_mmap *map)
 
 	VERIFY(err, 0 == (err = get_buffer_attr(map->buf, &exclusive_access, &hlos_access)));
 	if (err) {
+#if !IS_ENABLED(CONFIG_MSM_ADSPRPC_TRUSTED)
+		/*
+		 * haydn: buffers from the 5.4 vendor ION heaps have no mem_buf
+		 * VM permissions (-EINVAL). They are plain HLOS memory: map
+		 * them non-secure instead of failing every sscrpcd/adsprpcd
+		 * mmap (the sensors daemon then restarts in a loop).
+		 */
+		map->secure = 0;
+		err = 0;
+		goto bail;
+#else
 		ADSPRPC_ERR("failed to obtain buffer attributes for fd %d ret %d\n", map->fd, err);
 		err = -EBADFD;
 		goto bail;
+#endif
 	}
 #if IS_ENABLED(CONFIG_MSM_ADSPRPC_TRUSTED)
         /*
@@ -9216,9 +9228,10 @@ static int __init fastrpc_device_init(void)
 		me->channel[i].subsystemstate = SUBSYSTEM_UP;
 		me->channel[i].rh_dump_dev = NULL;
 		me->channel[i].nb.notifier_call = fastrpc_restart_notifier_cb;
-		me->channel[i].handle = qcom_register_ssr_notifier(
-							gcinfo[i].subsys,
-							&me->channel[i].nb);
+		/* channels for DSPs lahaina lacks have no subsystem name */
+		me->channel[i].handle = gcinfo[i].subsys ?
+			qcom_register_ssr_notifier(gcinfo[i].subsys,
+						   &me->channel[i].nb) : NULL;
 		if (i == CDSP_DOMAIN_ID) {
 			me->channel[i].dev = me->non_secure_dev;
 #if !IS_ENABLED(CONFIG_MSM_ADSPRPC_TRUSTED)
@@ -9250,7 +9263,7 @@ static int __init fastrpc_device_init(void)
 				me->channel[i].buf = buf;
 			}
 		}
-		if (IS_ERR_OR_NULL(me->channel[i].handle))
+		if (gcinfo[i].subsys && IS_ERR_OR_NULL(me->channel[i].handle))
 			pr_warn("adsprpc: %s: SSR notifier register failed for %s with err %d\n",
 				__func__, gcinfo[i].subsys,
 				PTR_ERR(me->channel[i].handle));
@@ -9319,7 +9332,7 @@ static void __exit fastrpc_device_exit(void)
 	for (i = 0; i < NUM_CHANNELS; i++) {
 		if (i == CDSP_DOMAIN_ID)
 			kfree(me->channel[i].buf);
-		if (!gcinfo[i].name)
+		if (!gcinfo[i].name || IS_ERR_OR_NULL(me->channel[i].handle))
 			continue;
 		qcom_unregister_ssr_notifier(me->channel[i].handle,
 						&me->channel[i].nb);

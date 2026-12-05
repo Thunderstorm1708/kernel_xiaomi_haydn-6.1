@@ -5359,6 +5359,7 @@ end:
 
 void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 {
+	static bool first_run = true;
 	struct sde_encoder_virt *sde_enc;
 	struct sde_encoder_phys *phys;
 	struct sde_kms *sde_kms;
@@ -5411,6 +5412,28 @@ void sde_encoder_kickoff(struct drm_encoder *drm_enc, bool config_changed)
 	if (sde_enc->autorefresh_solver_disable &&
 			!_sde_encoder_is_autorefresh_enabled(sde_enc))
 		_sde_encoder_update_rsc_client(drm_enc, true);
+
+	/*
+	 * haydn: trigger a panel reset if this is the first kickoff of the
+	 * primary DSI panel and the refresh rate is not 60 Hz (LineageOS
+	 * 65ee6b2dce58, Danny Lin)
+	 */
+	if (READ_ONCE(first_run) && sde_encoder_is_dsi_display(drm_enc) &&
+			sde_encoder_is_primary_display(drm_enc) &&
+			sde_enc->cur_master && sde_enc->cur_master->connector &&
+			sde_enc->crtc && cmpxchg(&first_run, true, false) &&
+			drm_mode_vrefresh(&sde_enc->crtc->mode) != 60) {
+		struct sde_connector *conn =
+			to_sde_connector(sde_enc->cur_master->connector);
+		struct drm_event event = {
+			.type = DRM_EVENT_PANEL_DEAD,
+			.length = sizeof(bool),
+		};
+
+		conn->panel_dead = true;
+		msm_mode_object_event_notify(&conn->base.base,
+			conn->base.dev, &event, (u8 *) &conn->panel_dead);
+	}
 
 	SDE_ATRACE_END("encoder_kickoff");
 }

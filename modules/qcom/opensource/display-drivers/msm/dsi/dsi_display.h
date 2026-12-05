@@ -208,9 +208,12 @@ struct dsi_display {
 	struct drm_device *drm_dev;
 	struct drm_connector *drm_conn;
 	struct drm_connector *ext_conn;
+	/* haydn: /sys/class/mi_display/disp-DSI-<id> */
+	struct device *mi_dev;
 
 	const char *name;
 	const char *display_type;
+	enum dsi_display_selection_type display_selection_type;
 	struct list_head list;
 	bool is_cont_splash_enabled;
 	bool is_hibernate_splash_enabled;
@@ -396,6 +399,11 @@ int dsi_display_get_info(struct drm_connector *connector,
  * Return: error code.
  */
 int dsi_display_get_mode_count(struct dsi_display *display, u32 *count);
+
+/**
+ * dsi_display_get_fps() - refresh rate of the current mode (haydn)
+ */
+int dsi_display_get_fps(struct dsi_display *display, u32 *fps);
 
 /**
  * dsi_display_get_modes() - get modes supported by display
