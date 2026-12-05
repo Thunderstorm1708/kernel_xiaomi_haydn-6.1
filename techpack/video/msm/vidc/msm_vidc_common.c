@@ -7171,6 +7171,7 @@ void handle_release_buffer_reference(struct msm_vidc_inst *inst,
 	bool found = false;
 	unsigned int i = 0;
 	u32 planes[VIDEO_MAX_PLANES] = {0};
+	struct dma_buf *dbuf0 = NULL;
 
 	mutex_lock(&inst->bufq[OUTPUT_PORT].lock);
 	mutex_lock(&inst->registeredbufs.lock);
@@ -7187,6 +7188,8 @@ void handle_release_buffer_reference(struct msm_vidc_inst *inst,
 		/* save device_addr */
 		for (i = 0; i < mbuf->vvb.vb2_buf.num_planes; i++)
 			planes[i] = mbuf->smem[i].device_addr;
+		/* the buffer identity, compared as a pointer only */
+		dbuf0 = mbuf->smem[0].dma_buf;
 
 		/* send RBR event to client */
 		inst->haydn_rbr_sent++;
@@ -7230,6 +7233,28 @@ void handle_release_buffer_reference(struct msm_vidc_inst *inst,
 			mbuf = temp;
 			found = true;
 			break;
+		}
+	}
+	/*
+	 * haydn 6.1: a buffer the client queued again while it was still
+	 * read-only (held with RBR_PENDING, e.g. with a different extradata
+	 * plane, so it got its own msm_vidc_buffer) was mapped separately.
+	 * msm-5.4 lazy mapping / DMA_ATTR_DELAYED_UNMAP gave that second
+	 * mapping the same IOVA; on 6.1 it gets a new one, the device-address
+	 * lookup above missed it and the held buffer was never queued: every
+	 * such requeue leaked a client output buffer until the decoder had
+	 * none left and YouTube froze (diag #99: qout - ftb grew to 15 with
+	 * only 4 buffers read-only). Fall back to the dma_buf of plane 0.
+	 */
+	if (!found && dbuf0) {
+		list_for_each_entry(temp, &inst->registeredbufs.list, list) {
+			if (temp->vvb.vb2_buf.type == OUTPUT_MPLANE &&
+			    temp->smem[0].dma_buf == dbuf0 &&
+			    (temp->flags & MSM_VIDC_FLAG_RBR_PENDING)) {
+				mbuf = temp;
+				found = true;
+				break;
+			}
 		}
 	}
 	if (!found)
