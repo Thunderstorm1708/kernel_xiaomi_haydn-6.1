@@ -52,6 +52,13 @@
 		swr2 = &swr2;
 		usb0 = &usb0;
 		usb1 = &usb1;
+		/*
+		 * haydn: the speaker/earpiece amps must be "cs35l41.0-0040/41"
+		 * (msm_dailink.h, as on stock 5.4). With dynamic numbering the
+		 * NFC bus (se15) probed first in #86 and the amps became 1-004x,
+		 * so the sound card never registered and the audio HAL failed.
+		 */
+		i2c0 = &qupv3_se8_i2c;
 	};
 
 	firmware: firmware {};
@@ -553,25 +560,32 @@
 		interrupts = <GIC_SPI 3 IRQ_TYPE_LEVEL_HIGH>,
 			    <GIC_SPI 4 IRQ_TYPE_LEVEL_HIGH>,
 			     <GIC_SPI 5 IRQ_TYPE_LEVEL_HIGH>;
-		qcom,tcs-offset = <0xd00>;
-		qcom,drv-id = <2>;
-		qcom,tcs-config = <ACTIVE_TCS  2>,
-				  <SLEEP_TCS   3>,
-				  <WAKE_TCS    3>,
-				  <CONTROL_TCS 0>,
-				  <FAST_PATH_TCS 0>;
+		qcom,drv-count = <3>;
 
-		apps_bcm_voter: bcm_voter {
-			compatible = "qcom,bcm-voter";
-		};
+		apps_rsc_drv2: drv@2 {
+			qcom,drv-id = <2>;
+			qcom,tcs-offset = <0xd00>;
 
-		system_pm {
-			compatible = "qcom,system-pm";
-		};
+			channel@0 {
+				qcom,tcs-config = <ACTIVE_TCS  2>,
+						  <SLEEP_TCS   3>,
+						  <WAKE_TCS    3>,
+						  <CONTROL_TCS 0>,
+						  <FAST_PATH_TCS 0>;
+			};
 
-		clock_rpmh: qcom,rpmhclk {
-			compatible = "qcom,lahaina-rpmh-clk";
-			#clock-cells = <1>;
+			apps_bcm_voter: bcm_voter {
+				compatible = "qcom,bcm-voter";
+			};
+
+			system_pm {
+				compatible = "qcom,system-pm";
+			};
+
+			clock_rpmh: qcom,rpmhclk {
+				compatible = "qcom,lahaina-rpmh-clk";
+				#clock-cells = <1>;
+			};
 		};
 	};
 
@@ -2341,13 +2355,6 @@
 		};
 	};
 
-	clock_aop: qcom,aopclk {
-		compatible = "qcom,aop-qmp-clk";
-		#clock-cells = <1>;
-		mboxes = <&qmp_aop 0>;
-		mbox-names = "qdss_clk";
-	};
-
 	clock_gcc: qcom,gcc@100000 {
 		compatible = "qcom,lahaina-gcc", "syscon";
 		reg = <0x100000 0x1f0000>;
@@ -2427,7 +2434,7 @@
 	};
 
 	cpufreq_hw: qcom,cpufreq-hw {
-		compatible = "qcom,cpufreq-hw-epss";
+		compatible = "qcom,cpufreq-epss";
 		reg = <0x18591000 0x1000>, <0x18592000 0x1000>,
 			<0x18593000 0x1000>;
 		reg-names = "freq-domain0", "freq-domain1",
@@ -2780,15 +2787,40 @@
 	qcom-mem-buf {
 		compatible = "qcom,mem-buf";
 		qcom,mem-buf-capabilities = "supplier";
+		/* 6.1 mem-buf needs the local VM id (HLOS = 3) */
+		qcom,vmid = <3>;
+	};
+
+	/*
+	 * 6.1 msm_performance reads CPU instruction/cycle counts through
+	 * qcom_pmu_lib, which only initialises from this node. Lahaina has
+	 * no CPUCP counter region or AMU events: plain PMU events only.
+	 * Without it: "msm_perf: set_event failed, eventId:0x8 ... -517".
+	 */
+	qcom_pmu: qcom,pmu {
+		compatible = "qcom,pmu";
+		qcom,long-counter;
+		qcom,pmu-events-tbl =
+			< 0x0008 0xFF 0xFF 0xFF >,
+			< 0x0011 0xFF 0xFF 0xFF >;
 	};
 
 	qcom,chd {
 		compatible = "qcom,core-hang-detect";
 		label = "core";
-		qcom,threshold-arr = <0x18000058 0x18010058 0x18020058 0x18030058
-			0x18040058 0x18050058 0x18060058 0x18070058>;
-		qcom,config-arr = <0x18000060 0x18010060 0x18020060 0x18030060
-			0x18040060 0x18050060 0x18060060 0x18070060>;
+		/*
+		 * 6.1 core_hang_detect reads per-CPU <&CPUn threshold config>
+		 * pairs; the msm-5.x threshold-arr/config-arr layout made it
+		 * fail with "Failed to get qcom,chd-percpu-info".
+		 */
+		qcom,chd-percpu-info = <&CPU0 0x18000058 0x18000060>,
+					<&CPU1 0x18010058 0x18010060>,
+					<&CPU2 0x18020058 0x18020060>,
+					<&CPU3 0x18030058 0x18030060>,
+					<&CPU4 0x18040058 0x18040060>,
+					<&CPU5 0x18050058 0x18050060>,
+					<&CPU6 0x18060058 0x18060060>,
+					<&CPU7 0x18070058 0x18070060>;
 	};
 
 	aggre1_noc: interconnect@16e0000 {
@@ -3258,22 +3290,31 @@
 		hwlocks = <&tcsr_mutex 3>;
 	};
 
-	qmp_aop: qcom,qmp-aop@c300000 {
-		compatible = "qcom,qmp-mbox";
-		mboxes = <&ipcc_mproc IPCC_CLIENT_AOP
-			  IPCC_MPROC_SIGNAL_GLINK_QMP>;
-		mbox-names = "aop_qmp";
+	/*
+	 * 6.1: the AOSS QMP driver owns the AOP message RAM and provides the
+	 * QDSS clock (msm-5.10 had qcom,qmp-mbox here plus qcom,aop-qmp-clk).
+	 * #clock-cells stays 1 so the existing <&clock_aop QDSS_CLK> users
+	 * still parse; of_clk_hw_simple_get ignores the argument.
+	 */
+	aoss_qmp: clock_aop: power-controller@c300000 {
+		compatible = "qcom,sm8350-aoss-qmp", "qcom,aoss-qmp";
+		reg = <0xc300000 0x400>;
 		interrupt-parent = <&ipcc_mproc>;
 		interrupts = <IPCC_CLIENT_AOP
 			      IPCC_MPROC_SIGNAL_GLINK_QMP
 			      IRQ_TYPE_EDGE_RISING>;
-		reg = <0xc300000 0x400>;
-		reg-names = "msgram";
+		mboxes = <&ipcc_mproc IPCC_CLIENT_AOP
+			  IPCC_MPROC_SIGNAL_GLINK_QMP>;
 
+		#power-domain-cells = <1>;
+		#clock-cells = <1>;
+	};
+
+	/* mailbox shim on top of aoss_qmp for the qmp-mbox clients */
+	qmp_aop: qcom,qmp-aop {
+		compatible = "qcom,qmp-mbox";
+		qcom,qmp = <&aoss_qmp>;
 		label = "aop";
-		qcom,early-boot;
-		priority = <0>;
-		mbox-desc-offset = <0x0>;
 		#mbox-cells = <1>;
 	};
 
@@ -3292,7 +3333,7 @@
 	};
 
 	pdc: interrupt-controller@b220000 {
-		compatible = "qcom,lahaina-pdc";
+		compatible = "qcom,lahaina-pdc", "qcom,pdc";
 		reg = <0xb220000 0x30000>, <0x17c000f0 0x60>;
 		qcom,pdc-ranges = <0 480 40>, <40 140 14>, <54 263 1>, <55 306 4>,
 				  <59 312 3>, <62 374 2>, <64 434 2>, <66 438 3>,
@@ -3309,22 +3350,29 @@
 		reg = <0xaf20000 0x10000>;
 		reg-names = "drv-0";
 		interrupts = <GIC_SPI 129 IRQ_TYPE_LEVEL_HIGH>;
-		qcom,tcs-offset = <0x1c00>;
-		qcom,drv-id = <0>;
-		qcom,tcs-config = <ACTIVE_TCS  0>,
-				  <SLEEP_TCS   1>,
-				  <WAKE_TCS    1>,
-				  <CONTROL_TCS 0>,
-				  <FAST_PATH_TCS 0>;
+		qcom,drv-count = <1>;
 
-		disp_bcm_voter: bcm_voter {
-			compatible = "qcom,bcm-voter";
-			qcom,tcs-wait = <QCOM_ICC_TAG_AMC>;
-		};
+		disp_rsc_drv0: drv@0 {
+			qcom,drv-id = <0>;
+			qcom,tcs-offset = <0x1c00>;
 
-		sde_rsc_rpmh {
-			compatible = "qcom,sde-rsc-rpmh";
-			cell-index = <0>;
+			channel@0 {
+				qcom,tcs-config = <ACTIVE_TCS  0>,
+						  <SLEEP_TCS   1>,
+						  <WAKE_TCS    1>,
+						  <CONTROL_TCS 0>,
+						  <FAST_PATH_TCS 0>;
+			};
+
+			disp_bcm_voter: bcm_voter {
+				compatible = "qcom,bcm-voter";
+				qcom,tcs-wait = <QCOM_ICC_TAG_AMC>;
+			};
+
+			sde_rsc_rpmh {
+				compatible = "qcom,sde-rsc-rpmh";
+				cell-index = <0>;
+			};
 		};
 	};
 
@@ -3410,6 +3458,7 @@
 	qcom,msm-cdsp-loader {
 		compatible = "qcom,cdsp-loader";
 		qcom,proc-img-to-load = "cdsp";
+		qcom,rproc-handle = <&cdsp_pas>;
 	};
 
 	qcom,msm-adsprpc-mem {
@@ -4177,189 +4226,6 @@
 
 	qcom,glink {
 		compatible = "qcom,glink";
-		#address-cells = <1>;
-		#size-cells = <1>;
-		ranges;
-
-		glink_modem: modem {
-			qcom,remote-pid = <1>;
-			transport = "smem";
-			mboxes = <&ipcc_mproc IPCC_CLIENT_MPSS
-				  IPCC_MPROC_SIGNAL_GLINK_QMP>;
-			mbox-names = "mpss_smem";
-			interrupt-parent = <&ipcc_mproc>;
-			interrupts = <IPCC_CLIENT_MPSS
-				      IPCC_MPROC_SIGNAL_GLINK_QMP
-				      IRQ_TYPE_EDGE_RISING>;
-
-			label = "modem";
-			qcom,glink-label = "mpss";
-
-			qcom,modem_qrtr {
-				qcom,glink-channels = "IPCRTR";
-				qcom,low-latency;
-				qcom,intents = <0x800  5
-						0x2000 3
-						0x4400 2>;
-			};
-
-			qcom,modem_ds {
-				qcom,glink-channels = "DS";
-				qcom,intents = <0x4000 0x2>;
-			};
-
-			qcom,modem_glink_ssr {
-				qcom,glink-channels = "glink_ssr";
-				qcom,notify-edges = <&glink_adsp>,
-						    <&glink_slpi>,
-						    <&glink_spss>;
-			};
-		};
-
-		glink_adsp: adsp {
-			qcom,remote-pid = <2>;
-			transport = "smem";
-			mboxes = <&ipcc_mproc IPCC_CLIENT_LPASS
-				  IPCC_MPROC_SIGNAL_GLINK_QMP>;
-			mbox-names = "adsp_smem";
-			interrupt-parent = <&ipcc_mproc>;
-			interrupts = <IPCC_CLIENT_LPASS
-				      IPCC_MPROC_SIGNAL_GLINK_QMP
-				      IRQ_TYPE_EDGE_RISING>;
-
-			label = "adsp";
-			qcom,glink-label = "lpass";
-
-			qcom,adsp_qrtr {
-				qcom,glink-channels = "IPCRTR";
-				qcom,intents = <0x800  5
-						0x2000 3
-						0x4400 2>;
-			};
-
-			qcom,msm_fastrpc_rpmsg {
-				compatible = "qcom,msm-fastrpc-rpmsg";
-				qcom,glink-channels = "fastrpcglink-apps-dsp";
-				qcom,intents = <0x64 64>;
-			};
-
-			qcom,adsp_glink_ssr {
-				qcom,glink-channels = "glink_ssr";
-				qcom,notify-edges = <&glink_slpi>,
-						    <&glink_modem>;
-			};
-
-			qcom,pmic_glink_rpmsg {
-				qcom,glink-channels = "PMIC_RTR_ADSP_APPS";
-			};
-
-			qcom,pmic_glink_log_rpmsg {
-				qcom,glink-channels = "PMIC_LOGS_ADSP_APPS";
-				qcom,intents = <0x800 5
-						0xc00 3>;
-			};
-		};
-
-		glink_slpi: dsps {
-			qcom,remote-pid = <3>;
-			transport = "smem";
-			mboxes = <&ipcc_mproc IPCC_CLIENT_SLPI
-				  IPCC_MPROC_SIGNAL_GLINK_QMP>;
-			mbox-names = "dsps_smem";
-			interrupt-parent = <&ipcc_mproc>;
-			interrupts = <IPCC_CLIENT_SLPI
-				      IPCC_MPROC_SIGNAL_GLINK_QMP
-				      IRQ_TYPE_EDGE_RISING>;
-
-			label = "slpi";
-			qcom,glink-label = "dsps";
-
-			qcom,slpi_qrtr {
-				qcom,glink-channels = "IPCRTR";
-				qcom,net-id = <2>;
-				qcom,low-latency;
-				qcom,intents = <0x800  5
-						0x2000 3
-						0x4400 2>;
-			};
-
-			qcom,msm_fastrpc_rpmsg {
-				compatible = "qcom,msm-fastrpc-rpmsg";
-				qcom,glink-channels = "fastrpcglink-apps-dsp";
-				qcom,intents = <0x64 64>;
-			};
-
-			qcom,slpi_glink_ssr {
-				qcom,glink-channels = "glink_ssr";
-				qcom,notify-edges = <&glink_adsp>,
-						    <&glink_modem>;
-			};
-		};
-
-		glink_cdsp: cdsp {
-			qcom,remote-pid = <5>;
-			transport = "smem";
-			mboxes = <&ipcc_mproc IPCC_CLIENT_CDSP
-				  IPCC_MPROC_SIGNAL_GLINK_QMP>;
-			mbox-names = "dsps_smem";
-			interrupt-parent = <&ipcc_mproc>;
-			interrupts = <IPCC_CLIENT_CDSP
-				      IPCC_MPROC_SIGNAL_GLINK_QMP
-				      IRQ_TYPE_EDGE_RISING>;
-
-			label = "cdsp";
-			qcom,glink-label = "cdsp";
-
-			qcom,cdsp_qrtr {
-				qcom,glink-channels = "IPCRTR";
-				qcom,intents = <0x800  5
-						0x2000 3
-						0x4400 2>;
-			};
-
-			qcom,msm_fastrpc_rpmsg {
-				compatible = "qcom,msm-fastrpc-rpmsg";
-				qcom,glink-channels = "fastrpcglink-apps-dsp";
-				qcom,intents = <0x64 64>;
-			};
-
-			qcom,msm_cdsprm_rpmsg {
-				compatible = "qcom,msm-cdsprm-rpmsg";
-				qcom,glink-channels = "cdsprmglink-apps-dsp";
-				qcom,intents = <0x20 12>;
-
-				msm_cdsp_rm: qcom,msm_cdsp_rm {
-					compatible = "qcom,msm-cdsp-rm";
-					qcom,qos-latency-us = <70>;
-					qcom,qos-maxhold-ms = <20>;
-				};
-			};
-		};
-
-		glink_spss: spss {
-			qcom,remote-pid = <8>;
-			transport = "spss";
-			mboxes = <&ipcc_mproc IPCC_CLIENT_SPSS
-				  IPCC_MPROC_SIGNAL_GLINK_QMP>;
-			mbox-names = "spss_spss";
-			interrupt-parent = <&ipcc_mproc>;
-			interrupts = <IPCC_CLIENT_SPSS
-				      IPCC_MPROC_SIGNAL_GLINK_QMP
-				      IRQ_TYPE_LEVEL_HIGH>;
-
-			reg = <0x1885008 0x8>,
-			      <0x1885010 0x4>;
-			reg-names = "qcom,spss-addr",
-				    "qcom,spss-size";
-
-			label = "spss";
-			qcom,glink-label = "spss";
-
-			qcom,spss_glink_ssr {
-				qcom,glink-channels = "glink_ssr";
-				qcom,notify-edges = <&glink_modem>;
-			};
-		};
 	};
 
 	qcom,glinkpkt {
@@ -4402,33 +4268,25 @@
 		};
 	};
 
-	pil_modem: qcom,mss@8a800000 {
-		compatible = "qcom,pil-tz-generic";
+	pil_modem: remoteproc-mss@4080000 {
+		compatible = "qcom,lahaina-modem-pas";
 		reg = <0x4080000 0x100>;
 
 		clocks = <&clock_rpmh RPMH_CXO_CLK>;
 		clock-names = "xo";
-		qcom,proxy-clock-names = "xo";
 
-		vdd_cx-supply = <&VDD_CX_LEVEL>;
-		qcom,vdd_cx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 100000>;
-		vdd_mss-supply = <&VDD_MODEM_LEVEL>;
-		qcom,vdd_mss-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 100000>;
-		qcom,proxy-reg-names = "vdd_cx", "vdd_mss";
+		cx-supply = <&VDD_CX_LEVEL>;
+		cx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 100000>;
+		mss-supply = <&VDD_MODEM_LEVEL>;
+		mss-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 100000>;
+		reg-names = "cx", "mss";
 
-		interconnects = <&mc_virt MASTER_LLCC &mc_virt SLAVE_EBI1>;
+		interconnects = <&mc_virt MASTER_LLCC &mc_virt SLAVE_EBI1>,
+				<&aggre2_noc MASTER_CRYPTO &mc_virt SLAVE_EBI1>;
+		interconnect-names = "rproc_ddr", "crypto_ddr";
 
-		qcom,firmware-name = "modem";
 		memory-region = <&pil_modem_mem>;
-		qcom,proxy-timeout-ms = <10000>;
-		qcom,sysmon-id = <0>;
-		qcom,minidump-id = <3>;
-		qcom,aux-minidump-ids = <4>;
-		qcom,ssctl-instance-id = <0x12>;
-		qcom,pas-id = <4>;
-		qcom,smem-id = <421>;
 		qcom,signal-aop;
-		qcom,complete-ramdump;
 
 		/* Inputs from mss */
 		interrupts-extended = <&intc GIC_SPI 264 IRQ_TYPE_LEVEL_HIGH>,
@@ -4438,46 +4296,70 @@
 				<&modem_smp2p_in 3 0>,
 				<&modem_smp2p_in 7 0>;
 
-		interrupt-names = "qcom,wdog",
-				"qcom,err-fatal",
-				"qcom,proxy-unvote",
-				"qcom,err-ready",
-				"qcom,stop-ack",
-				"qcom,shutdown-ack";
+		interrupt-names = "wdog",
+				"fatal",
+				"handover",
+				"ready",
+				"stop-ack",
+				"shutdown-ack";
 
 		/* Outputs to mss */
 		qcom,smem-states = <&modem_smp2p_out 0>;
-		qcom,smem-state-names = "qcom,force-stop";
+		qcom,smem-state-names = "stop";
 
-		mboxes = <&qmp_aop 0>;
-		mbox-names = "mss-pil";
+		qcom,qmp = <&aoss_qmp>;
+
+		glink_modem: glink-edge {
+			qcom,remote-pid = <1>;
+			transport = "smem";
+			mboxes = <&ipcc_mproc IPCC_CLIENT_MPSS
+				  IPCC_MPROC_SIGNAL_GLINK_QMP>;
+			mbox-names = "mpss_smem";
+			interrupt-parent = <&ipcc_mproc>;
+			interrupts = <IPCC_CLIENT_MPSS
+				      IPCC_MPROC_SIGNAL_GLINK_QMP
+				      IRQ_TYPE_EDGE_RISING>;
+
+			label = "modem";
+			qcom,glink-label = "mpss";
+
+			qcom,modem_qrtr {
+				qcom,glink-channels = "IPCRTR";
+				qcom,low-latency;
+				qcom,intents = <0x800  5
+						0x2000 3
+						0x4400 2>;
+			};
+
+			qcom,modem_ds {
+				qcom,glink-channels = "DS";
+				qcom,intents = <0x4000 0x2>;
+			};
+
+			qcom,modem_glink_ssr {
+				qcom,glink-channels = "glink_ssr";
+				qcom,notify-edges = <&glink_adsp>,
+						    <&glink_slpi>,
+						    <&glink_spss>;
+			};
+		};
 	};
 
-	qcom,lpass@17300000 {
-		compatible = "qcom,pil-tz-generic";
+	adsp_pas: remoteproc-adsp@17300000 {
+		compatible = "qcom,lahaina-adsp-pas";
 		reg = <0x17300000 0x00100>;
 
-		vdd_cx-supply = <&VDD_LPI_CX_LEVEL>;
-		qcom,vdd_cx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 0>;
-		vdd_mx-supply = <&VDD_LPI_MX_LEVEL>;
-		qcom,vdd_mx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 0>;
-		qcom,proxy-reg-names = "vdd_cx","vdd_mx";
+		cx-supply = <&VDD_LPI_CX_LEVEL>;
+		cx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 0>;
+		mx-supply = <&VDD_LPI_MX_LEVEL>;
+		mx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 0>;
+		reg-names = "cx", "mx";
 
 		clocks = <&clock_rpmh RPMH_CXO_CLK>;
 		clock-names = "xo";
-		qcom,proxy-clock-names = "xo";
 
-		qcom,pas-id = <1>;
-		qcom,proxy-timeout-ms = <10000>;
-		qcom,smem-id = <423>;
-		qcom,minidump-id = <5>;
-		qcom,sysmon-id = <1>;
-		qcom,ssctl-instance-id = <0x14>;
-		qcom,firmware-name = "adsp";
 		memory-region = <&pil_adsp_mem>;
 		qcom,signal-aop;
-		qcom,complete-ramdump;
-		qcom,minidump-as-elf32;
 
 		/* Inputs from lpass */
 		interrupts-extended = <&pdc 6 IRQ_TYPE_LEVEL_HIGH>,
@@ -4486,46 +4368,81 @@
 				<&adsp_smp2p_in 1 0>,
 				<&adsp_smp2p_in 3 0>;
 
-		interrupt-names = "qcom,wdog",
-				"qcom,err-fatal",
-				"qcom,proxy-unvote",
-				"qcom,err-ready",
-				"qcom,stop-ack";
+		interrupt-names = "wdog",
+				"fatal",
+				"handover",
+				"ready",
+				"stop-ack";
 
 		/* Outputs to lpass */
 		qcom,smem-states = <&adsp_smp2p_out 0>;
-		qcom,smem-state-names = "qcom,force-stop";
+		qcom,smem-state-names = "stop";
 
-		mboxes = <&qmp_aop 0>;
-		mbox-names = "adsp-pil";
+		qcom,qmp = <&aoss_qmp>;
+
+		glink_adsp: glink-edge {
+			qcom,remote-pid = <2>;
+			transport = "smem";
+			mboxes = <&ipcc_mproc IPCC_CLIENT_LPASS
+				  IPCC_MPROC_SIGNAL_GLINK_QMP>;
+			mbox-names = "adsp_smem";
+			interrupt-parent = <&ipcc_mproc>;
+			interrupts = <IPCC_CLIENT_LPASS
+				      IPCC_MPROC_SIGNAL_GLINK_QMP
+				      IRQ_TYPE_EDGE_RISING>;
+
+			label = "adsp";
+			qcom,glink-label = "lpass";
+
+			qcom,adsp_qrtr {
+				qcom,glink-channels = "IPCRTR";
+				qcom,intents = <0x800  5
+						0x2000 3
+						0x4400 2>;
+			};
+
+			qcom,msm_fastrpc_rpmsg {
+				compatible = "qcom,msm-fastrpc-rpmsg";
+				qcom,glink-channels = "fastrpcglink-apps-dsp";
+				qcom,intents = <0x64 64>;
+			};
+
+			qcom,adsp_glink_ssr {
+				qcom,glink-channels = "glink_ssr";
+				qcom,notify-edges = <&glink_slpi>,
+						    <&glink_modem>;
+			};
+
+			qcom,pmic_glink_rpmsg {
+				qcom,glink-channels = "PMIC_RTR_ADSP_APPS";
+			};
+
+			qcom,pmic_glink_log_rpmsg {
+				qcom,glink-channels = "PMIC_LOGS_ADSP_APPS";
+				qcom,intents = <0x800 5
+						0xc00 3>;
+			};
+		};
 	};
 
-	qcom,turing@0x98900000 {
-		compatible = "qcom,pil-tz-generic";
+	cdsp_pas: remoteproc-cdsp@98900000 {
+		compatible = "qcom,lahaina-cdsp-pas";
 		reg = <0x98900000 0x1400000>;
 
-		vdd_cx-supply = <&VDD_CX_LEVEL>;
-		qcom,vdd_cx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 100000>;
-		vdd_mx-supply = <&VDD_MXC_LEVEL>;
-		qcom,vdd_mx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 100000>;
-		qcom,proxy-reg-names = "vdd_cx","vdd_mx";
+		cx-supply = <&VDD_CX_LEVEL>;
+		cx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 100000>;
+		mx-supply = <&VDD_MXC_LEVEL>;
+		mx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 100000>;
+		reg-names = "cx", "mx";
 
 		clocks = <&clock_rpmh RPMH_CXO_CLK>;
 		clock-names = "xo";
-		qcom,proxy-clock-names = "xo";
 
-		qcom,pas-id = <18>;
-		qcom,proxy-timeout-ms = <10000>;
-		qcom,smem-id = <601>;
-		qcom,minidump-id = <7>;
-		qcom,sysmon-id = <7>;
-		qcom,ssctl-instance-id = <0x17>;
-		qcom,firmware-name = "cdsp";
 		memory-region = <&pil_cdsp_mem>;
-		qcom,complete-ramdump;
-		qcom,minidump-as-elf32;
 
-		interconnects = <&nsp_noc MASTER_CDSP_PROC &mc_virt SLAVE_EBI1>;
+		interconnects = <&nsp_noc MASTER_CDSP_PROC &mc_virt SLAVE_EBI1>,
+				<&aggre2_noc MASTER_CRYPTO &mc_virt SLAVE_EBI1>;
+		interconnect-names = "rproc_ddr", "crypto_ddr";
 
 		/* Inputs from turing */
 		interrupts-extended = <&intc GIC_SPI 578 IRQ_TYPE_LEVEL_HIGH>,
@@ -4534,21 +4451,66 @@
 				<&cdsp_smp2p_in 1 0>,
 				<&cdsp_smp2p_in 3 0>;
 
-		interrupt-names = "qcom,wdog",
-				"qcom,err-fatal",
-				"qcom,proxy-unvote",
-				"qcom,err-ready",
-				"qcom,stop-ack";
+		interrupt-names = "wdog",
+				"fatal",
+				"handover",
+				"ready",
+				"stop-ack";
 
 		/* Outputs to turing */
 		qcom,smem-states = <&cdsp_smp2p_out 0>;
-		qcom,smem-state-names = "qcom,force-stop";
+		qcom,smem-state-names = "stop";
 
+
+		glink_cdsp: glink-edge {
+			qcom,remote-pid = <5>;
+			transport = "smem";
+			mboxes = <&ipcc_mproc IPCC_CLIENT_CDSP
+				  IPCC_MPROC_SIGNAL_GLINK_QMP>;
+			mbox-names = "dsps_smem";
+			interrupt-parent = <&ipcc_mproc>;
+			interrupts = <IPCC_CLIENT_CDSP
+				      IPCC_MPROC_SIGNAL_GLINK_QMP
+				      IRQ_TYPE_EDGE_RISING>;
+
+			label = "cdsp";
+			qcom,glink-label = "cdsp";
+
+			qcom,cdsp_qrtr {
+				qcom,glink-channels = "IPCRTR";
+				qcom,intents = <0x800  5
+						0x2000 3
+						0x4400 2>;
+			};
+
+			qcom,msm_fastrpc_rpmsg {
+				compatible = "qcom,msm-fastrpc-rpmsg";
+				qcom,glink-channels = "fastrpcglink-apps-dsp";
+				qcom,intents = <0x64 64>;
+			};
+
+			qcom,msm_cdsprm_rpmsg {
+				compatible = "qcom,msm-cdsprm-rpmsg";
+				qcom,glink-channels = "cdsprmglink-apps-dsp";
+				qcom,intents = <0x20 12>;
+
+				msm_cdsp_rm: qcom,msm_cdsp_rm {
+					compatible = "qcom,msm-cdsp-rm";
+					qcom,qos-latency-us = <70>;
+					qcom,qos-maxhold-ms = <20>;
+				};
+			};
+		};
 	};
 
 
+	/*
+	 * msm-5.4 PIL node, kept for reference: there is no qcom,pil-tz-generic
+	 * driver on 6.1, msm-vidc loads vpu20_4v itself (pas id 9)
+	 */
 	qcom,venus@aab0000 {
 		compatible = "qcom,pil-tz-generic";
+		status = "disabled";
 		reg = <0xaab0000 0x2000>;
 
 		vdd-supply = <&video_cc_mvs0c_gdsc>;
@@ -4590,8 +4552,13 @@
 		qcom,ipa-napi-enable;
 	};
 
+	/*
+	 * msm-5.4 PIL node, kept for reference: no qcom,pil-tz-generic driver
+	 * on 6.1, IPA loads ipa_fws itself (firmware-names below)
+	 */
 	qcom,ipa_fws {
 		compatible = "qcom,pil-tz-generic";
+		status = "disabled";
 		qcom,pas-id = <0xf>;
 		qcom,firmware-name = "ipa_fws";
 		qcom,pil-force-shutdown;
@@ -4610,6 +4577,10 @@
 			<0 432 IRQ_TYPE_LEVEL_HIGH>;
 		interrupt-names = "ipa-irq", "gsi-irq";
 		qcom,ipa-hw-ver = <19>; /* IPA core version = IPAv4.9 */
+		/* 6.1: the GSI firmware the driver loads (was the PIL node) */
+		firmware-names = "ipa_fws";
+		memory-regions = <&pil_ipa_gsi_mem>;
+		pas-ids = <0xf>;
 		qcom,ipa-hw-mode = <0>;
 		qcom,platform-type = <1>; /* MSM platform */
 		qcom,ee = <0>;
@@ -4716,10 +4687,14 @@
 		};
 	};
 
+	/*
+	 * msm-5.4 PIL node, kept for reference: no qcom,pil-tz-generic driver
+	 * on 6.1, msm_cvp loads evass itself (CVP_MDT_ENABLED, pas-id 26)
+	 */
 	qcom,evass@abb0000 {
 		compatible = "qcom,pil-tz-generic";
 		reg = <0xabb0000 0x2000>;
-		status = "ok";
+		status = "disabled";
 		qcom,pas-id = <26>;
 		qcom,firmware-name = "evass";
 
@@ -5086,29 +5061,21 @@
 		};
 	};
 
-	qcom,ssc@5c00000 {
-		compatible = "qcom,pil-tz-generic";
+	slpi_pas: remoteproc-slpi@5c00000 {
+		compatible = "qcom,lahaina-slpi-pas";
 		reg = <0x5c00000 0x4000>;
 
-		vdd_cx-supply = <&VDD_LPI_CX_LEVEL>;
-		qcom,vdd_cx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 0>;
-		vdd_mx-supply = <&VDD_LPI_MX_LEVEL>;
-		qcom,vdd_mx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 0>;
-		qcom,proxy-reg-names = "vdd_cx", "vdd_mx";
+		cx-supply = <&VDD_LPI_CX_LEVEL>;
+		cx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 0>;
+		mx-supply = <&VDD_LPI_MX_LEVEL>;
+		mx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 0>;
+		reg-names = "cx", "mx";
 
 		clocks = <&clock_rpmh RPMH_CXO_CLK>;
 		clock-names = "xo";
-		qcom,proxy-clock-names = "xo";
 
-		qcom,pas-id = <12>;
-		qcom,proxy-timeout-ms = <10000>;
-		qcom,smem-id = <424>;
-		qcom,sysmon-id = <3>;
-		qcom,ssctl-instance-id = <0x16>;
-		qcom,firmware-name = "slpi";
 		status = "ok";
 		memory-region = <&pil_slpi_mem>;
-		qcom,complete-ramdump;
 		qcom,signal-aop;
 
 		/* Inputs from ssc */
@@ -5118,23 +5085,59 @@
 				<&dsps_smp2p_in 1 0>,
 				<&dsps_smp2p_in 3 0>;
 
-		interrupt-names = "qcom,wdog",
-				"qcom,err-fatal",
-				"qcom,proxy-unvote",
-				"qcom,err-ready",
-				"qcom,stop-ack";
+		interrupt-names = "wdog",
+				"fatal",
+				"handover",
+				"ready",
+				"stop-ack";
 
 		/* Outputs to ssc */
 		qcom,smem-states = <&dsps_smp2p_out 0>;
-		qcom,smem-state-names = "qcom,force-stop";
+		qcom,smem-state-names = "stop";
 
-		mboxes = <&qmp_aop 0>;
-		mbox-names = "slpi-pil";
+		qcom,qmp = <&aoss_qmp>;
+
+		glink_slpi: glink-edge {
+			qcom,remote-pid = <3>;
+			transport = "smem";
+			mboxes = <&ipcc_mproc IPCC_CLIENT_SLPI
+				  IPCC_MPROC_SIGNAL_GLINK_QMP>;
+			mbox-names = "dsps_smem";
+			interrupt-parent = <&ipcc_mproc>;
+			interrupts = <IPCC_CLIENT_SLPI
+				      IPCC_MPROC_SIGNAL_GLINK_QMP
+				      IRQ_TYPE_EDGE_RISING>;
+
+			label = "slpi";
+			qcom,glink-label = "dsps";
+
+			qcom,slpi_qrtr {
+				qcom,glink-channels = "IPCRTR";
+				qcom,net-id = <2>;
+				qcom,low-latency;
+				qcom,intents = <0x800  5
+						0x2000 3
+						0x4400 2>;
+			};
+
+			qcom,msm_fastrpc_rpmsg {
+				compatible = "qcom,msm-fastrpc-rpmsg";
+				qcom,glink-channels = "fastrpcglink-apps-dsp";
+				qcom,intents = <0x64 64>;
+			};
+
+			qcom,slpi_glink_ssr {
+				qcom,glink-channels = "glink_ssr";
+				qcom,notify-edges = <&glink_adsp>,
+						    <&glink_modem>;
+			};
+		};
 	};
 
 	/* PIL spss node - for loading Secure Processor */
-	qcom,spss@1880000 {
-		compatible = "qcom,pil-tz-generic";
+	spss_pas: remoteproc-spss@1880000 {
+		compatible = "qcom,lahaina-spss-pas";
+		ranges;
 		reg = <0x188101c 0x4>,
 		      <0x1881024 0x4>,
 		      <0x1881028 0x4>,
@@ -5146,31 +5149,46 @@
 			    "rmb_general_purpose", "rmb_err_spare2";
 		interrupts = <0 352 1>;
 
-		vdd_cx-supply = <&VDD_CX_LEVEL>;
-		qcom,proxy-reg-names = "vdd_cx";
-		qcom,vdd_cx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 100000>;
-		vdd_mx-supply = <&VDD_MXA_LEVEL>;
-		vdd_mx-uV = <RPMH_REGULATOR_LEVEL_TURBO 100000>;
+		cx-supply = <&VDD_CX_LEVEL>;
+		cx-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 100000>;
 
 		clocks = <&clock_rpmh RPMH_CXO_CLK>;
 		clock-names = "xo";
-		qcom,proxy-clock-names = "xo";
-		qcom,pil-generic-irq-handler;
 		status = "ok";
 
 		qcom,signal-aop;
-		qcom,complete-ramdump;
+		qcom,qmp = <&aoss_qmp>;
 
-		qcom,boot-enabled;
-		qcom,pas-id = <14>;
-		qcom,proxy-timeout-ms = <10000>;
-		qcom,firmware-name = "spss";
 		memory-region = <&pil_spss_mem>;
 		qcom,spss-scsr-bits = <24 25>;
 		qcom,extra-size = <4096>;
 
-		mboxes = <&qmp_aop 0>;
-		mbox-names = "spss-pil";
+		interconnects = <&aggre2_noc MASTER_CRYPTO &mc_virt SLAVE_EBI1>;
+		interconnect-names = "crypto_ddr";
+
+		glink_spss: glink-edge {
+			qcom,remote-pid = <8>;
+			mboxes = <&ipcc_mproc IPCC_CLIENT_SPSS
+				  IPCC_MPROC_SIGNAL_GLINK_QMP>;
+			mbox-names = "spss_spss";
+			interrupt-parent = <&ipcc_mproc>;
+			interrupts = <IPCC_CLIENT_SPSS
+				      IPCC_MPROC_SIGNAL_GLINK_QMP
+				      IRQ_TYPE_LEVEL_HIGH>;
+
+			reg = <0x1885008 0x8>,
+			      <0x1885010 0x4>;
+			reg-names = "qcom,spss-addr",
+				    "qcom,spss-size";
+
+			label = "spss";
+			qcom,glink-label = "spss";
+
+			qcom,spss_glink_ssr {
+				qcom,glink-channels = "glink_ssr";
+				qcom,notify-edges = <&glink_modem>;
+			};
+		};
 	};
 
 	qcom,trustedvm@d0800000 {
@@ -5220,6 +5238,7 @@
 
 	qcom,spcom {
 		compatible = "qcom,spcom";
+		qcom,rproc-handle = <&spss_pas>;
 
 		/* predefined channels, remote side is server */
 		qcom,spcom-ch-names = "sp_kernel", "sp_ssr";

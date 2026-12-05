@@ -57,8 +57,13 @@
 	ddr_cdev: qcom,ddr-cdev {
 		compatible = "qcom,ddr-cooling-device";
 		#cooling-cells = <2>;
-		qcom,ddr-freq = <0>,
-				<1720000>,
+		/*
+		 * The 6.1 driver reads qcom,freq-table (it adds the 0 entry
+		 * itself) and qcom,bus-width; qcom,ddr-freq is the 5.4 name
+		 * and left ddr_cdev failing with "No DDR frequency entries".
+		 */
+		qcom,bus-width = <1>;
+		qcom,freq-table = <1720000>,
 				<2086000>,
 				<2597000>,
 				<2929000>,
@@ -74,49 +79,56 @@
 	};
 };
 
-&cpufreq_hw {
-	qcom,cpu-isolation {
-		compatible = "qcom,cpu-isolate";
-		cpu0_isolate: cpu0-isolate {
-			qcom,cpu = <&CPU0>;
+/* msm-5.10 cpufreq-hw populated these as its children; 6.1 does not, so they sit at the root as on kalama. */
+/ {
+	/*
+	 * msm-5.10 qcom,cpu-isolate has no 6.1 driver; the 6.1 equivalent is
+	 * qcom,thermal-pause. Labels kept so the cooling maps stay as they were.
+	 */
+	qcom,cpu-pause {
+		compatible = "qcom,thermal-pause";
+
+		cpu0_isolate: cpu0-pause {
+			qcom,cpus = <&CPU0>;
 			#cooling-cells = <2>;
 		};
 
-		cpu1_isolate: cpu1-isolate {
-			qcom,cpu = <&CPU1>;
+		cpu1_isolate: cpu1-pause {
+			qcom,cpus = <&CPU1>;
 			#cooling-cells = <2>;
 		};
 
-		cpu2_isolate: cpu2-isolate {
-			qcom,cpu = <&CPU2>;
+		cpu2_isolate: cpu2-pause {
+			qcom,cpus = <&CPU2>;
 			#cooling-cells = <2>;
 		};
 
-		cpu3_isolate: cpu3-isolate {
-			qcom,cpu = <&CPU3>;
+		cpu3_isolate: cpu3-pause {
+			qcom,cpus = <&CPU3>;
 			#cooling-cells = <2>;
 		};
 
-		cpu4_isolate: cpu4-isolate {
-			qcom,cpu = <&CPU4>;
+		cpu4_isolate: cpu4-pause {
+			qcom,cpus = <&CPU4>;
 			#cooling-cells = <2>;
 		};
 
-		cpu5_isolate: cpu5-isolate {
-			qcom,cpu = <&CPU5>;
+		cpu5_isolate: cpu5-pause {
+			qcom,cpus = <&CPU5>;
 			#cooling-cells = <2>;
 		};
 
-		cpu6_isolate: cpu6-isolate {
-			qcom,cpu = <&CPU6>;
+		cpu6_isolate: cpu6-pause {
+			qcom,cpus = <&CPU6>;
 			#cooling-cells = <2>;
 		};
 
-		cpu7_isolate: cpu7-isolate {
-			qcom,cpu = <&CPU7>;
+		cpu7_isolate: cpu7-pause {
+			qcom,cpus = <&CPU7>;
 			#cooling-cells = <2>;
 		};
 	};
+
 
 	qcom,cpu-hotplug {
 		compatible = "qcom,cpu-hotplug";

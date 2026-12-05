@@ -26,16 +26,14 @@ And public attribution of xiaomi platforms(like venus and so and)
 	};
 };
 
+/* GPU SMMU dma-coherent: removed in msm-arm-smmu-lahaina.dtsi (base dtb) */
+
 /*
- * GPU SMMU page-table walks are not really coherent on this 5.10 port: with
- * dma-coherent the SMMU is set up for coherent walks, io-pgtable skips
- * cleaning PTE writes from the CPU cache, and the GPU can walk stale
- * entries (glyphs and images vanish, worse over time). Without it every PTE
- * update is cleaned to RAM. From xiaomi-lahaina-devs/5.10-sm8350-H (stage
- * 2Z-6: "Removed dma-coherent from kgsl_smmu so GPU PTEs flush to RAM").
+ * The splash buffer the bootloader leaves scanning out (1080x2400) at
+ * 0xdfc00000; kept out of the linear map as on all 6.1 test builds.
  */
-&kgsl_smmu {
-	/delete-property/ dma-coherent;
+&splash_memory {
+	no-map;
 };
 
 &soc {
@@ -342,61 +340,65 @@ And public attribution of xiaomi platforms(like venus and so and)
 };
 
 &pmk8350_adc_tm {
-	io-channels = <&pmk8350_vadc PM8350_ADC7_AMUX_THM1_100K_PU>,	//cpu_therm
-			<&pmk8350_vadc PM8350_ADC7_AMUX_THM3_100K_PU>,	//charger_therm0
-			<&pmk8350_vadc PM8350_ADC7_AMUX_THM4_100K_PU>,	//quiet_therm
-			<&pmk8350_vadc PM8350_ADC7_AMUX_THM5_100K_PU>,	//wifi_therm
-			<&pmk8350_vadc PMR735A_ADC7_GPIO1_100K_PU>,	//pa_therm0
-			<&pmk8350_vadc PMR735A_ADC7_GPIO2_100K_PU>,	//pa_therm1
-			<&pmk8350_vadc PM8350B_ADC7_AMUX_THM4_100K_PU>,	//conn_therm
-			<&pmk8350_vadc PMK8350_ADC7_AMUX_THM1_100K_PU>;	//xo_therm
+	/*
+	 * 6.1 binding: reg is the ADC_TM channel (0-7), each channel names its
+	 * VADC input, and thermal zones point at the ADC_TM channel.
+	 */
 
-	pm8350_cpu_therm {
-		reg = <PM8350_ADC7_AMUX_THM1_100K_PU>;
+	pm8350_cpu_therm@0 {
+		reg = <0>;
+		io-channels = <&pmk8350_vadc PM8350_ADC7_AMUX_THM1_100K_PU>;
 		qcom,ratiometric;
-		qcom,hw-settle-time = <200>;
+		qcom,hw-settle-time-us = <200>;
 	};
 
-	pm8350_charger_therm {
-		reg = <PM8350_ADC7_AMUX_THM3_100K_PU>;
+	pm8350_charger_therm@1 {
+		reg = <1>;
+		io-channels = <&pmk8350_vadc PM8350_ADC7_AMUX_THM3_100K_PU>;
 		qcom,ratiometric;
-		qcom,hw-settle-time = <200>;
+		qcom,hw-settle-time-us = <200>;
 	};
 
-	pm8350_quiet_therm {
-		reg = <PM8350_ADC7_AMUX_THM4_100K_PU>;
+	pm8350_quiet_therm@2 {
+		reg = <2>;
+		io-channels = <&pmk8350_vadc PM8350_ADC7_AMUX_THM4_100K_PU>;
 		qcom,ratiometric;
-		qcom,hw-settle-time = <200>;
+		qcom,hw-settle-time-us = <200>;
 	};
 
-	pm8350_wifi_therm {
-		reg = <PM8350_ADC7_AMUX_THM5_100K_PU>;
+	pm8350_wifi_therm@3 {
+		reg = <3>;
+		io-channels = <&pmk8350_vadc PM8350_ADC7_AMUX_THM5_100K_PU>;
 		qcom,ratiometric;
-		qcom,hw-settle-time = <200>;
+		qcom,hw-settle-time-us = <200>;
 	};
 
-	pmr735a_pa_therm0 {
-		reg = <PMR735A_ADC7_GPIO1_100K_PU>;
+	pmr735a_pa_therm0@4 {
+		reg = <4>;
+		io-channels = <&pmk8350_vadc PMR735A_ADC7_GPIO1_100K_PU>;
 		qcom,ratiometric;
-		qcom,hw-settle-time = <200>;
+		qcom,hw-settle-time-us = <200>;
 	};
 
-	pmr735a_pa_therm1 {
-		reg = <PMR735A_ADC7_GPIO2_100K_PU>;
+	pmr735a_pa_therm1@5 {
+		reg = <5>;
+		io-channels = <&pmk8350_vadc PMR735A_ADC7_GPIO2_100K_PU>;
 		qcom,ratiometric;
-		qcom,hw-settle-time = <200>;
+		qcom,hw-settle-time-us = <200>;
 	};
 
-	pm8350b_conn_therm {
-		reg = <PM8350B_ADC7_AMUX_THM4_100K_PU>;
+	pm8350b_conn_therm@6 {
+		reg = <6>;
+		io-channels = <&pmk8350_vadc PM8350B_ADC7_AMUX_THM4_100K_PU>;
 		qcom,ratiometric;
-		qcom,hw-settle-time = <200>;
+		qcom,hw-settle-time-us = <200>;
 	};
 
-	pmk8350_xo_therm {
-		reg = <PMK8350_ADC7_AMUX_THM1_100K_PU>;
+	pmk8350_xo_therm@7 {
+		reg = <7>;
+		io-channels = <&pmk8350_vadc PMK8350_ADC7_AMUX_THM1_100K_PU>;
 		qcom,ratiometric;
-		qcom,hw-settle-time = <200>;
+		qcom,hw-settle-time-us = <200>;
 	};
 };
 
@@ -405,7 +407,7 @@ And public attribution of xiaomi platforms(like venus and so and)
                 polling-delay-passive = <0>;
                 polling-delay = <0>;
                 thermal-governor = "user_space";
-                thermal-sensors = <&pmk8350_adc_tm PM8350_ADC7_AMUX_THM1_100K_PU>;
+                thermal-sensors = <&pmk8350_adc_tm 0>;
                 wake-capable-sensor;
                 trips {
                         active-config0 {
@@ -420,7 +422,7 @@ And public attribution of xiaomi platforms(like venus and so and)
                 polling-delay-passive = <0>;
                 polling-delay = <0>;
                 thermal-governor = "user_space";
-                thermal-sensors = <&pmk8350_adc_tm PM8350_ADC7_AMUX_THM3_100K_PU>;
+                thermal-sensors = <&pmk8350_adc_tm 1>;
                 wake-capable-sensor;
                 trips {
                         active-config0 {
@@ -435,7 +437,7 @@ And public attribution of xiaomi platforms(like venus and so and)
                 polling-delay-passive = <0>;
                 polling-delay = <0>;
                 thermal-governor = "user_space";
-                thermal-sensors = <&pmk8350_adc_tm PM8350_ADC7_AMUX_THM4_100K_PU>;
+                thermal-sensors = <&pmk8350_adc_tm 2>;
                 wake-capable-sensor;
                 trips {
                         active-config0 {
@@ -450,7 +452,7 @@ And public attribution of xiaomi platforms(like venus and so and)
                 polling-delay-passive = <0>;
                 polling-delay = <0>;
                 thermal-governor = "user_space";
-                thermal-sensors = <&pmk8350_adc_tm PM8350_ADC7_AMUX_THM5_100K_PU>;
+                thermal-sensors = <&pmk8350_adc_tm 3>;
                 wake-capable-sensor;
                 trips {
                         active-config0 {
@@ -465,7 +467,7 @@ And public attribution of xiaomi platforms(like venus and so and)
                 polling-delay-passive = <0>;
                 polling-delay = <0>;
                 thermal-governor = "user_space";
-                thermal-sensors = <&pmk8350_adc_tm PMR735A_ADC7_GPIO1_100K_PU>;
+                thermal-sensors = <&pmk8350_adc_tm 4>;
                 wake-capable-sensor;
                 trips {
                         active-config0 {
@@ -480,7 +482,7 @@ And public attribution of xiaomi platforms(like venus and so and)
                 polling-delay-passive = <0>;
                 polling-delay = <0>;
                 thermal-governor = "user_space";
-                thermal-sensors = <&pmk8350_adc_tm PMR735A_ADC7_GPIO2_100K_PU>;
+                thermal-sensors = <&pmk8350_adc_tm 5>;
                 wake-capable-sensor;
                 trips {
                         active-config0 {
@@ -495,7 +497,7 @@ And public attribution of xiaomi platforms(like venus and so and)
 		polling-delay-passive = <0>;
 		polling-delay = <0>;
 		thermal-governor = "user_space";
-		thermal-sensors = <&pmk8350_adc_tm PM8350B_ADC7_AMUX_THM4_100K_PU>;
+		thermal-sensors = <&pmk8350_adc_tm 6>;
 		wake-capable-sensor;
 		trips {
 			active-config0 {
@@ -510,7 +512,7 @@ And public attribution of xiaomi platforms(like venus and so and)
 		polling-delay-passive = <0>;
 		polling-delay = <0>;
 		thermal-governor = "user_space";
-		thermal-sensors = <&pmk8350_adc_tm PMK8350_ADC7_AMUX_THM1_100K_PU>;
+		thermal-sensors = <&pmk8350_adc_tm 7>;
 		wake-capable-sensor;
 		trips {
 			active-config0 {
@@ -538,4 +540,16 @@ And public attribution of xiaomi platforms(like venus and so and)
 
 &dfps_data_memory {
 	reg = <0x0 0xe1f00000 0x0 0x0100000>;
+};
+
+/*
+ * haydn 6.1 bring-up: the CDSP firmware asserts (memheap.c:2225, heap
+ * integrity) ~0.1 s after it comes up, every boot. Its recovery then
+ * blocks in the glink teardown and everything that votes the interconnect
+ * (GPU, display, I2C) hangs behind it: #79 froze on the boot animation.
+ * Keep the CDSP off until the crash is understood; it is only needed for
+ * camera/compute offload, not to reach the UI.
+ */
+&cdsp_pas {
+	status = "disabled";
 };

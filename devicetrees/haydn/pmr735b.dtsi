@@ -10,6 +10,11 @@
 	qcom,pmr735b@5 {
 		compatible = "qcom,spmi-pmic";
 		reg = <5 SPMI_USID>;
+		/*
+		 * haydn has no PMR735B: SID 5 never answers ("transaction
+		 * failed"), which 6.1 pmic-arb turns into a WARN splat.
+		 */
+		status = "disabled";
 		#address-cells = <1>;
 		#size-cells = <0>;
 
