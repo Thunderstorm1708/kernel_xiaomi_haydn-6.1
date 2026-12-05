@@ -66,6 +66,12 @@ struct sbitmap {
 	bool round_robin;
 
 	/**
+	 * @map_nr_alloc: Number of words allocated (locates the swap locks;
+	 * sbitmap_resize() may lower @map_nr). Fits in existing padding.
+	 */
+	unsigned int map_nr_alloc;
+
+	/**
 	 * @map: Allocated bitmap.
 	 */
 	struct sbitmap_word *map;
