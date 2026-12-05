@@ -1281,10 +1281,13 @@ static int dpcm_be_connect(struct snd_soc_pcm_runtime *fe,
 			__func__);
 		return -EINVAL;
 	}
-	if (fe_substream->pcm->nonatomic && !be_substream->pcm->nonatomic) {
-		dev_dbg(be->dev, "FE is nonatomic but BE is not, forcing BE as nonatomic\n");
-		be_substream->pcm->nonatomic = 1;
-	}
+	/*
+	 * haydn: do not force the BE nonatomic (5.10/msm-5.4 behaviour).
+	 * The lahaina noirq (MMAP) FE is nonatomic; forcing its Q6 BE made
+	 * every later atomic FE on that BE (voice, MultiMedia) fail with the
+	 * error above, and a BE lock taken as a spinlock under a nonatomic
+	 * FE is fine.
+	 */
 
 	dpcm = kzalloc(sizeof(struct snd_soc_dpcm), GFP_KERNEL);
 	if (!dpcm)
