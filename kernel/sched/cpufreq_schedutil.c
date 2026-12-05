@@ -13,6 +13,9 @@
 struct sugov_tunables {
 	struct gov_attr_set	attr_set;
 	unsigned int		rate_limit_us;
+	/* android/msm-5.4 schedutil: separate ramp-up and ramp-down limits */
+	unsigned int		up_rate_limit_us;
+	unsigned int		down_rate_limit_us;
 };
 
 struct sugov_policy {
@@ -24,6 +27,8 @@ struct sugov_policy {
 	raw_spinlock_t		update_lock;
 	u64			last_freq_update_time;
 	s64			freq_update_delay_ns;
+	s64			up_rate_delay_ns;
+	s64			down_rate_delay_ns;
 	unsigned int		next_freq;
 	unsigned int		cached_raw_freq;
 
@@ -124,6 +129,15 @@ static bool sugov_update_next_freq(struct sugov_policy *sg_policy, u64 time,
 			return false;
 	} else if (sg_policy->next_freq == next_freq) {
 		return false;
+	} else {
+		s64 delta_ns = time - sg_policy->last_freq_update_time;
+
+		if (next_freq > sg_policy->next_freq &&
+		    delta_ns < sg_policy->up_rate_delay_ns)
+			return false;
+		if (next_freq < sg_policy->next_freq &&
+		    delta_ns < sg_policy->down_rate_delay_ns)
+			return false;
 	}
 
 	sg_policy->next_freq = next_freq;
@@ -553,17 +567,78 @@ rate_limit_us_store(struct gov_attr_set *attr_set, const char *buf, size_t count
 		return -EINVAL;
 
 	tunables->rate_limit_us = rate_limit_us;
+	tunables->up_rate_limit_us = rate_limit_us;
+	tunables->down_rate_limit_us = rate_limit_us;
 
-	list_for_each_entry(sg_policy, &attr_set->policy_list, tunables_hook)
+	list_for_each_entry(sg_policy, &attr_set->policy_list, tunables_hook) {
 		sg_policy->freq_update_delay_ns = rate_limit_us * NSEC_PER_USEC;
+		sg_policy->up_rate_delay_ns = sg_policy->freq_update_delay_ns;
+		sg_policy->down_rate_delay_ns = sg_policy->freq_update_delay_ns;
+	}
 
 	return count;
 }
 
 static struct governor_attr rate_limit_us = __ATTR_RW(rate_limit_us);
 
+static void sugov_update_delays(struct sugov_tunables *tunables)
+{
+	struct sugov_policy *sg_policy;
+
+	list_for_each_entry(sg_policy, &tunables->attr_set.policy_list, tunables_hook) {
+		sg_policy->up_rate_delay_ns =
+			(s64)tunables->up_rate_limit_us * NSEC_PER_USEC;
+		sg_policy->down_rate_delay_ns =
+			(s64)tunables->down_rate_limit_us * NSEC_PER_USEC;
+		sg_policy->freq_update_delay_ns =
+			min(sg_policy->up_rate_delay_ns,
+			    sg_policy->down_rate_delay_ns);
+	}
+}
+
+static ssize_t up_rate_limit_us_show(struct gov_attr_set *attr_set, char *buf)
+{
+	return sprintf(buf, "%u\n", to_sugov_tunables(attr_set)->up_rate_limit_us);
+}
+
+static ssize_t up_rate_limit_us_store(struct gov_attr_set *attr_set,
+				      const char *buf, size_t count)
+{
+	struct sugov_tunables *tunables = to_sugov_tunables(attr_set);
+	unsigned int v;
+
+	if (kstrtouint(buf, 10, &v))
+		return -EINVAL;
+	tunables->up_rate_limit_us = v;
+	sugov_update_delays(tunables);
+	return count;
+}
+
+static ssize_t down_rate_limit_us_show(struct gov_attr_set *attr_set, char *buf)
+{
+	return sprintf(buf, "%u\n", to_sugov_tunables(attr_set)->down_rate_limit_us);
+}
+
+static ssize_t down_rate_limit_us_store(struct gov_attr_set *attr_set,
+					const char *buf, size_t count)
+{
+	struct sugov_tunables *tunables = to_sugov_tunables(attr_set);
+	unsigned int v;
+
+	if (kstrtouint(buf, 10, &v))
+		return -EINVAL;
+	tunables->down_rate_limit_us = v;
+	sugov_update_delays(tunables);
+	return count;
+}
+
+static struct governor_attr up_rate_limit_us = __ATTR_RW(up_rate_limit_us);
+static struct governor_attr down_rate_limit_us = __ATTR_RW(down_rate_limit_us);
+
 static struct attribute *sugov_attrs[] = {
 	&rate_limit_us.attr,
+	&up_rate_limit_us.attr,
+	&down_rate_limit_us.attr,
 	NULL
 };
 ATTRIBUTE_GROUPS(sugov);
@@ -728,6 +803,8 @@ static int sugov_init(struct cpufreq_policy *policy)
 	}
 
 	tunables->rate_limit_us = cpufreq_policy_transition_delay_us(policy);
+	tunables->up_rate_limit_us = tunables->rate_limit_us;
+	tunables->down_rate_limit_us = tunables->rate_limit_us;
 
 	policy->governor_data = sg_policy;
 	sg_policy->tunables = tunables;
@@ -788,6 +865,10 @@ static int sugov_start(struct cpufreq_policy *policy)
 	unsigned int cpu;
 
 	sg_policy->freq_update_delay_ns	= sg_policy->tunables->rate_limit_us * NSEC_PER_USEC;
+	sg_policy->up_rate_delay_ns	= (s64)sg_policy->tunables->up_rate_limit_us * NSEC_PER_USEC;
+	sg_policy->down_rate_delay_ns	= (s64)sg_policy->tunables->down_rate_limit_us * NSEC_PER_USEC;
+	sg_policy->freq_update_delay_ns	= min(sg_policy->up_rate_delay_ns,
+					      sg_policy->down_rate_delay_ns);
 	sg_policy->last_freq_update_time	= 0;
 	sg_policy->next_freq			= 0;
 	sg_policy->work_in_progress		= false;
