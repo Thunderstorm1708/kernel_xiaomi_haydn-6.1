@@ -35,6 +35,7 @@ struct qcom_q6v5 {
 	unsigned int ping_bit;
 
 	int wdog_irq;
+	bool wdog_masked;	/* haydn: masked while the DSP is offline */
 	int fatal_irq;
 	int ready_irq;
 	int handover_irq;
