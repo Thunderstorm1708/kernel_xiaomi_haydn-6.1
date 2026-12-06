@@ -543,13 +543,9 @@ And public attribution of xiaomi platforms(like venus and so and)
 };
 
 /*
- * haydn 6.1 bring-up: the CDSP firmware asserts (memheap.c:2225, heap
- * integrity) ~0.1 s after it comes up, every boot. Its recovery then
- * blocks in the glink teardown and everything that votes the interconnect
- * (GPU, display, I2C) hangs behind it: #79 froze on the boot animation.
- * Keep the CDSP off until the crash is understood; it is only needed for
- * camera/compute offload, not to reach the UI.
+ * CDSP: no longer booted at probe (see qcom_q6v5_pas lahaina_cdsp_resource);
+ * the cdsp-loader starts it when the vendor init asks, as on 5.4/5.10.
+ * Booted in first stage it asserted (memheap.c:2225) 0.1 s later and its
+ * recovery hung every interconnect voter (#79). The camera HAL needs it:
+ * without it the provider crashes on the first open (SNPE on the HTP).
  */
-&cdsp_pas {
-	status = "disabled";
-};

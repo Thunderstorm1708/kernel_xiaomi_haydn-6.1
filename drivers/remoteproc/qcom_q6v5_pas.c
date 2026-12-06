@@ -3178,7 +3178,12 @@ static const struct adsp_data lahaina_cdsp_resource = {
 	.pas_id = 18,
 	.minidump_id = 7,
 	.has_aggre2_clk = false,
-	.auto_boot = true,
+	/*
+	 * haydn: started by the cdsp-loader when the vendor init writes
+	 * /sys/kernel/boot_cdsp/boot, as on msm-5.4/5.10. Booted at probe
+	 * in first stage it asserted in memheap.c 0.1 s later (#79).
+	 */
+	.auto_boot = false,
 	.ssr_name = "cdsp",
 	.sysmon_name = "cdsp",
 	.qmp_name = "cdsp",
