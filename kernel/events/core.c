@@ -4707,10 +4707,21 @@ find_get_context(struct pmu *pmu, struct task_struct *task,
 	int cpu = event->cpu;
 
 	if (!task) {
-		/* Must be root to operate on a CPU event: */
-		err = perf_allow_cpu(&event->attr);
-		if (err)
-			return ERR_PTR(err);
+		/*
+		 * Must be root to operate on a CPU event. haydn: not for the
+		 * kernel's own counters (perf_event_create_kernel_counter()):
+		 * since 5.5 this also asks the LSM, and the 5.4 vendor sepolicy
+		 * has no perf_event { cpu } for the kernel domain, so every
+		 * in-kernel CPU counter created after the policy load failed
+		 * with -EACCES (memlat re-creating its counters on each CPU
+		 * coming back from suspend). 5.4 only checked
+		 * capable(CAP_SYS_ADMIN), which the kernel always has.
+		 */
+		if (event->owner != TASK_TOMBSTONE) {
+			err = perf_allow_cpu(&event->attr);
+			if (err)
+				return ERR_PTR(err);
+		}
 
 		cpuctx = per_cpu_ptr(pmu->pmu_cpu_context, cpu);
 		ctx = &cpuctx->ctx;
