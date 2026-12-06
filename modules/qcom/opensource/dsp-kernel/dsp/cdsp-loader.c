@@ -94,6 +94,7 @@ static int cdsp_loader_do(struct platform_device *pdev)
 			dev_dbg(&pdev->dev, "%s: calling rproc_boot on %s\n",
 					__func__, img_name);
 			rc = rproc_boot(priv->pil_h);
+			dev_info(&pdev->dev, "haydn: CDSP boot requested: %d\n", rc);
 			if (rc) {
 				dev_err(&pdev->dev, "%s: rproc_boot failed with error %d\n",
 					__func__, rc);
