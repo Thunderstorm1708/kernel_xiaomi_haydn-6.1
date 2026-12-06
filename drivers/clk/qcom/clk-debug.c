@@ -971,6 +971,16 @@ static const struct file_operations clk_enabled_trace_fops = {
 static void clk_debug_suspend_trace_probe(void *unused,
 					const char *action, int val, bool start)
 {
+	if (IS_ENABLED(CONFIG_HAYDN_BOOTLOG) && start && val > 0 &&
+	    !strcmp("machine_suspend", action)) {
+		/* haydn diag: at most every 20 min, from 5 min after boot */
+		static time64_t next = 300;
+		time64_t now = ktime_get_boottime_seconds();
+
+		if (now < next)
+			return;
+		next = now + 1200;
+	}
 	if (start && val > 0 && !strcmp("machine_suspend", action)) {
 		pr_info("Enabled Clocks:\n");
 		clock_debug_print_enabled_clocks(NULL);
@@ -1089,6 +1099,13 @@ int clk_debug_init(void)
 		pr_err("%s: unable to find root clk debugfs directory, ret=%d\n",
 			__func__, ret);
 		return 0;
+	}
+
+	/* haydn diag: enabled clocks at suspend, no mutex/register access */
+	if (IS_ENABLED(CONFIG_HAYDN_BOOTLOG) &&
+	    !register_trace_suspend_resume(clk_debug_suspend_trace_probe, NULL)) {
+		debug_suspend = true;
+		debug_suspend_atomic = true;
 	}
 
 	debugfs_create_file("clk_enabled_list", 0444, rootdir,

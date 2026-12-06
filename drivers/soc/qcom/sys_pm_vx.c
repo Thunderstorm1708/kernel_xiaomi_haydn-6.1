@@ -660,7 +660,12 @@ static int vx_probe(struct platform_device *pdev)
 	mutex_init(&pd->lock);
 	pd->detect_time_ms = DEFAULT_DEBUG_TIME;
 	pd->timer_ms = DEFAULT_TIMER;
-	pd->debug_enable = false;
+	/*
+	 * haydn diag (idle drain): report every suspend longer than 10 s in
+	 * which AOSS/CX did not sleep, and which DRV blocked power collapse.
+	 */
+	pd->debug_enable = IS_ENABLED(CONFIG_HAYDN_BOOTLOG);
+	subsystem_sleep_debug_enable(pd->debug_enable);
 	pd->monitor_enable = false;
 	pd->debug_dump_enable = false;
 
@@ -723,6 +728,20 @@ static int vx_resume(struct device *dev)
 		return 0;
 
 	system_slept = has_system_slept();
+	if (IS_ENABLED(CONFIG_HAYDN_BOOTLOG)) {
+		static unsigned int n_long, n_awake;
+		static s64 ms_long, ms_awake;
+
+		n_long++;
+		ms_long += time_delta_ms;
+		if (!system_slept) {
+			n_awake++;
+			ms_awake += time_delta_ms;
+		}
+		if (!(n_long % 20))
+			pr_info("haydn-sleep: %u suspends >10s (%lld s), %u (%lld s) without system sleep\n",
+				n_long, ms_long / 1000, n_awake, ms_awake / 1000);
+	}
 	if (system_slept)
 		goto exit;
 
