@@ -1816,6 +1816,53 @@ void fw_devlink_drivers_done(void)
 	device_links_write_unlock();
 }
 
+/*
+ * haydn: backport of the 6.4 "fw_devlink.sync_state=timeout" behaviour.
+ * A supplier gets sync_state() only once every consumer that references
+ * it in the DT has bound. On haydn many enabled DT nodes never bind, so
+ * the clock, regulator and interconnect providers kept every resource the
+ * bootloader left on (clocks such as the PCIe1 PHY, UART and boot ROM
+ * clocks, so bi_tcxo; initial interconnect votes) forever: the apps RSC
+ * ("DRV: HLOS", "DDR AUX") blocked AOSS/CX/DDR sleep in every suspend
+ * (#107: 0 of 120 long suspends reached system sleep). 6.1 only relaxes
+ * links to suppliers without a driver. Called once probing is done, after
+ * the deferred probe timeout.
+ */
+static int fw_devlink_dev_sync_state(struct device *dev, void *data)
+{
+	struct device_link *link = to_devlink(dev);
+	struct device *sup = link->supplier;
+
+	if (!(link->flags & DL_FLAG_MANAGED) ||
+	    link->status == DL_STATE_ACTIVE || sup->state_synced ||
+	    !dev_has_sync_state(sup))
+		return 0;
+
+	dev_warn(sup, "sync_state() pending due to %s\n",
+		 dev_name(link->consumer));
+
+	if (!list_empty(&sup->links.defer_sync))
+		return 0;
+
+	dev_warn(sup, "Timed out. Forcing sync_state()\n");
+	sup->state_synced = true;
+	get_device(sup);
+	list_add_tail(&sup->links.defer_sync, data);
+
+	return 0;
+}
+
+void fw_devlink_probing_done(void)
+{
+	LIST_HEAD(sync_list);
+
+	device_links_write_lock();
+	class_for_each_device(&devlink_class, NULL, &sync_list,
+			      fw_devlink_dev_sync_state);
+	device_links_write_unlock();
+	device_links_flush_sync_list(&sync_list, NULL);
+}
+
 /**
  * wait_for_init_devices_probe - Try to probe any device needed for init
  *

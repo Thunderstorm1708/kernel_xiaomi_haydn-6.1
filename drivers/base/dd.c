@@ -303,11 +303,24 @@ int driver_deferred_probe_check_state(struct device *dev)
 }
 EXPORT_SYMBOL_GPL(driver_deferred_probe_check_state);
 
+/*
+ * haydn: force the sync_state() of suppliers whose consumers never bound,
+ * 30 s after the deferred probe timeout (all vendor_boot modules are
+ * loaded and probed by then). See fw_devlink_probing_done().
+ */
+static void fw_devlink_probing_done_work_func(struct work_struct *work)
+{
+	fw_devlink_probing_done();
+}
+static DECLARE_DELAYED_WORK(fw_devlink_probing_done_work,
+			    fw_devlink_probing_done_work_func);
+
 static void deferred_probe_timeout_work_func(struct work_struct *work)
 {
 	struct device_private *p;
 
 	fw_devlink_drivers_done();
+	schedule_delayed_work(&fw_devlink_probing_done_work, 30 * HZ);
 
 	driver_deferred_probe_timeout = 0;
 	driver_deferred_probe_trigger();
