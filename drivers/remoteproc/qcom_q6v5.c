@@ -58,6 +58,10 @@ int qcom_q6v5_prepare(struct qcom_q6v5 *q6v5)
 	q6v5->running = true;
 	q6v5->handover_issued = false;
 
+	if (q6v5->wdog_masked) {
+		q6v5->wdog_masked = false;
+		enable_irq(q6v5->wdog_irq);
+	}
 	enable_irq(q6v5->handover_irq);
 
 	return 0;
@@ -294,6 +298,15 @@ static irqreturn_t q6v5_wdog_interrupt(int irq, void *data)
 	if (!q6v5->running) {
 		dev_info(q6v5->dev, "received wdog irq while q6 is offline\n");
 		complete(&q6v5->stop_done);
+		/*
+		 * haydn: a crashed DSP can keep its watchdog line asserted;
+		 * the IRQ then fired back to back until the phone locked up
+		 * (#110, CDSP). Mask it until the next start.
+		 */
+		if (!q6v5->wdog_masked) {
+			q6v5->wdog_masked = true;
+			disable_irq_nosync(irq);
+		}
 		return IRQ_HANDLED;
 	}
 
