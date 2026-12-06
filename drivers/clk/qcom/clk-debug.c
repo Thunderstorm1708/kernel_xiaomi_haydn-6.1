@@ -975,7 +975,8 @@ static void clk_debug_suspend_trace_probe(void *unused,
 	    !strcmp("machine_suspend", action)) {
 		/* haydn diag: at most every 20 min, from 5 min after boot */
 		static time64_t next = 300;
-		time64_t now = ktime_get_boottime_seconds();
+		/* timekeeping is suspended here: the NMI-safe clock only */
+		time64_t now = div_u64(ktime_get_boot_fast_ns(), NSEC_PER_SEC);
 
 		if (now < next)
 			return;
