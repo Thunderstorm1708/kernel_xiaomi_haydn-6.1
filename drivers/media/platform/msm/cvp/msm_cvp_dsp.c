@@ -149,8 +149,18 @@ static int cvp_hyp_assign_from_dsp(void)
 static int cvp_dsp_rpmsg_probe(struct rpmsg_device *rpdev)
 {
 	struct cvp_dsp_apps *me = &gfa_cv;
+	struct device_node *edge = rpdev->dev.parent->of_node;
+	const char *label = NULL;
 
-	if (strcmp(rpdev->dev.parent->of_node->name, "cdsp")) {
+	/*
+	 * haydn 6.1: the glink edge is a "glink-edge" child of the CDSP
+	 * remoteproc, labelled "cdsp"; msm-5.4/5.10 named the edge node
+	 * "cdsp". Rejecting the CDSP's CVP channel (-22) was followed by the
+	 * CDSP firmware asserting in memheap.c 20 ms later (#110).
+	 */
+	if (of_property_read_string(edge, "qcom,glink-label", &label))
+		of_property_read_string(edge, "label", &label);
+	if (strcmp(edge->name, "cdsp") && (!label || strcmp(label, "cdsp"))) {
 		dprintk(CVP_ERR,
 			"%s: Failed to probe rpmsg device.Node name:%s\n",
 			__func__, rpdev->dev.parent->of_node->name);
