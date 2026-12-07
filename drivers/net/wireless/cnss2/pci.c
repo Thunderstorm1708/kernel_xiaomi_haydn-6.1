@@ -3243,7 +3243,16 @@ int cnss_pci_resume_bus(struct cnss_pci_data *pci_priv)
 	pci_set_master(pci_dev);
 
 skip_enable_pci:
-	cnss_pci_set_mhi_state(pci_priv, CNSS_MHI_RESUME);
+	if (cnss_pci_set_mhi_state(pci_priv, CNSS_MHI_RESUME) &&
+	    !pci_priv->drv_connected_last) {
+		/*
+		 * haydn: a failed MHI resume leaves cnss in SUSPEND, and every
+		 * later system suspend then aborts (cnss_pci_suspend -EAGAIN).
+		 * Restart WLAN instead of keeping the SoC awake.
+		 */
+		cnss_pr_err("haydn: MHI resume failed, restarting WLAN\n");
+		cnss_schedule_recovery(&pci_dev->dev, CNSS_REASON_DEFAULT);
+	}
 out:
 	return ret;
 }

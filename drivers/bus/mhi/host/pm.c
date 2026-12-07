@@ -996,7 +996,13 @@ static int __mhi_pm_resume(struct mhi_controller *mhi_cntrl, bool force)
 	if (mhi_get_mhi_state(mhi_cntrl) != MHI_STATE_M3) {
 		dev_warn(dev, "Resuming from non M3 state (%s)\n",
 				mhi_state_str(mhi_get_mhi_state(mhi_cntrl)));
-		return -EINVAL;
+		/*
+		 * haydn: upstream lets mhi_pm_resume_force() continue here
+		 * (QCA6390/QCA6490 report RESET after a link down although
+		 * they are still in M3 context); this tree had lost the check.
+		 */
+		if (!force)
+			return -EINVAL;
 	}
 
 	if (mhi_in_rddm(mhi_cntrl))
