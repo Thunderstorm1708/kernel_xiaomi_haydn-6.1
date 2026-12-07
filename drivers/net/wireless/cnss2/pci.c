@@ -3245,12 +3245,23 @@ out:
  * traced elsewhere (UFS) and also happened with the WLAN device removed.
  * With the link kept in D0 its clocks hold XO, so the SoC never reaches
  * AOSS/CX sleep while Wi-Fi is on (6.1 #111: 400 of 400 suspends; about
- * 1.8 %/h overnight). On by default: stock link suspend (non-DRV on
- * haydn, see lahaina-pcie.dtsi). cnss2.wlan_pcie_pm=0 keeps the link up.
+ * 1.8 %/h overnight). On by default for system suspend: stock link
+ * suspend (non-DRV on haydn, see lahaina-pcie.dtsi). cnss2.wlan_pcie_pm=0
+ * keeps the link up.
+ *
+ * Runtime suspend (link down between traffic bursts, screen on) stays off
+ * (wlan_pcie_runtime_pm): every incoming packet woke the link straight
+ * back up, and within minutes a cycle found MHI in an unexpected state
+ * ("Cannot set MHI state SUSPEND(6) in current MHI state 0x45"), the
+ * firmware stopped answering and the WLAN scheduler watchdog panicked the
+ * kernel (6.1 #112, while streaming; the 5.10 #52 freeze).
  */
 static bool wlan_pcie_pm = true;
 module_param(wlan_pcie_pm, bool, 0644);
-MODULE_PARM_DESC(wlan_pcie_pm, "Allow WLAN PCIe link suspend");
+MODULE_PARM_DESC(wlan_pcie_pm, "Allow WLAN PCIe link suspend in system suspend");
+static bool wlan_pcie_runtime_pm;
+module_param(wlan_pcie_runtime_pm, bool, 0644);
+MODULE_PARM_DESC(wlan_pcie_runtime_pm, "Allow WLAN PCIe runtime link suspend (haydn: off)");
 
 static int cnss_pci_suspend(struct device *dev)
 {
@@ -3419,8 +3430,8 @@ static int cnss_pci_runtime_suspend(struct device *dev)
 		return -EAGAIN;
 	}
 
-	if (!READ_ONCE(wlan_pcie_pm)) {
-		pr_info_once("cnss: WLAN runtime suspend disabled (cnss2.wlan_pcie_pm=0)\n");
+	if (!READ_ONCE(wlan_pcie_runtime_pm)) {
+		pr_info_once("cnss: WLAN runtime suspend disabled (cnss2.wlan_pcie_runtime_pm=0)\n");
 		return -EAGAIN;
 	}
 
