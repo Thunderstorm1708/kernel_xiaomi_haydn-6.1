@@ -18,6 +18,7 @@
 #include <linux/slab.h>
 #include <linux/of.h>
 #include <linux/overflow.h>
+#include <linux/suspend.h>
 
 #include "internal.h"
 
@@ -1151,8 +1152,64 @@ void icc_sync_state(struct device *dev)
 }
 EXPORT_SYMBOL_GPL(icc_sync_state);
 
+#ifdef CONFIG_HAYDN_BOOTLOG
+/*
+ * haydn diag: before suspend, list interconnect requests that also vote in
+ * the RPMh sleep set (tag 0 = all buckets, or the SLEEP bucket bit 2) with
+ * non-zero bandwidth. Such a vote keeps DDR/NoC up in system sleep
+ * ("DDR AUX / HLOS has blocked power collapse"). First 3 suspends, then
+ * every 50th.
+ */
+static int icc_haydn_pm_notify(struct notifier_block *nb,
+			       unsigned long action, void *data)
+{
+	static unsigned int count;
+	struct icc_provider *provider;
+	struct icc_node *n;
+	struct icc_req *r;
+	int shown = 0;
+
+	if (action != PM_SUSPEND_PREPARE)
+		return NOTIFY_DONE;
+	count++;
+	if (count > 3 && count % 50)
+		return NOTIFY_DONE;
+	if (!mutex_trylock(&icc_lock))
+		return NOTIFY_DONE;
+
+	pr_info("haydn-icc: suspend %u, synced_state=%d, sleep-set votes:\n",
+		count, synced_state);
+	list_for_each_entry(provider, &icc_providers, provider_list) {
+		list_for_each_entry(n, &provider->nodes, node_list) {
+			hlist_for_each_entry(r, &n->req_list, req_node) {
+				if (!r->enabled || (!r->avg_bw && !r->peak_bw))
+					continue;
+				if (r->tag && !(r->tag & BIT(2)))
+					continue;
+				pr_info("haydn-icc:  %s -> %s avg=%u peak=%u tag=%#x\n",
+					r->dev ? dev_name(r->dev) : "?",
+					n->name, r->avg_bw, r->peak_bw, r->tag);
+				if (++shown >= 60)
+					goto out;
+			}
+		}
+	}
+out:
+	pr_info("haydn-icc: %d sleep-set votes\n", shown);
+	mutex_unlock(&icc_lock);
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block icc_haydn_pm_nb = {
+	.notifier_call = icc_haydn_pm_notify,
+};
+#endif
+
 static int __init icc_init(void)
 {
+#ifdef CONFIG_HAYDN_BOOTLOG
+	register_pm_notifier(&icc_haydn_pm_nb);
+#endif
 	struct device_node *root = of_find_node_by_path("/");
 
 	providers_count = of_count_icc_providers(root);
