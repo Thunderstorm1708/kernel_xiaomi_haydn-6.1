@@ -3240,20 +3240,17 @@ out:
 }
 
 /*
- * haydn on 5.10: putting the WLAN PCIe link to sleep hangs the whole SoC
- * now and then, with no oops or watchdog bark. Build #52: runtime suspend
- * (WoW + PCIe DRV handoff to the ADSP) froze within minutes with Wi-Fi on,
- * none in 20 min with it off. Build #61: the first system suspend with
- * Wi-Fi on (screen off) hung right after "__wlan_hdd_bus_suspend: starting
- * bus suspend". Keep the link up in both cases until the DRV / link
- * suspend path is fixed: refuse runtime suspend, and in system suspend vote
- * "disable power collapse" so only WoW is armed and the link stays in D0.
- * Costs idle and standby power; cnss2.wlan_pcie_pm=1 restores stock
- * behaviour.
+ * haydn: the WLAN PCIe link power management switch. 5.10 kept the link up
+ * (wlan_pcie_pm=0) because suspend hangs were blamed on it; they were later
+ * traced elsewhere (UFS) and also happened with the WLAN device removed.
+ * With the link kept in D0 its clocks hold XO, so the SoC never reaches
+ * AOSS/CX sleep while Wi-Fi is on (6.1 #111: 400 of 400 suspends; about
+ * 1.8 %/h overnight). On by default: stock link suspend (non-DRV on
+ * haydn, see lahaina-pcie.dtsi). cnss2.wlan_pcie_pm=0 keeps the link up.
  */
-static bool wlan_pcie_pm;
+static bool wlan_pcie_pm = true;
 module_param(wlan_pcie_pm, bool, 0644);
-MODULE_PARM_DESC(wlan_pcie_pm, "Allow WLAN PCIe link suspend (haydn: off)");
+MODULE_PARM_DESC(wlan_pcie_pm, "Allow WLAN PCIe link suspend");
 
 static int cnss_pci_suspend(struct device *dev)
 {
