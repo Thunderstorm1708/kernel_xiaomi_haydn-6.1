@@ -1734,7 +1734,16 @@ retry_mhi_suspend:
 			ret = cnss_mhi_pm_fast_resume(pci_priv, true);
 			cnss_pci_allow_l1(&pci_priv->pci_dev->dev);
 		} else {
-			ret = mhi_pm_resume(pci_priv->mhi_ctrl);
+			/*
+			 * haydn: without PCIe DRV the link is taken down (PERST)
+			 * in system suspend, and QCA6490 then reports MHI RESET
+			 * instead of M3 when the link comes back, although it is
+			 * still in M3 context. 5.4's MHI core did not check this;
+			 * 6.1's mhi_pm_resume() fails, which leaves cnss stuck in
+			 * SUSPEND and makes every later system suspend abort.
+			 * Same fix as upstream ath11k: force the resume.
+			 */
+			ret = mhi_pm_resume_force(pci_priv->mhi_ctrl);
 		}
 		mutex_unlock(&pci_priv->mhi_ctrl->pm_mutex);
 		break;
