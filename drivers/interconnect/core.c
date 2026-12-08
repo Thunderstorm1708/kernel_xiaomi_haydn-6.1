@@ -18,7 +18,7 @@
 #include <linux/slab.h>
 #include <linux/of.h>
 #include <linux/overflow.h>
-#include <linux/suspend.h>
+#include <linux/syscore_ops.h>
 
 #include "internal.h"
 
@@ -1154,14 +1154,14 @@ EXPORT_SYMBOL_GPL(icc_sync_state);
 
 #ifdef CONFIG_HAYDN_BOOTLOG
 /*
- * haydn diag: before suspend, list interconnect requests that also vote in
+ * haydn diag: at the last step of suspend (after all devices suspended), list
+ * interconnect requests that also vote in
  * the RPMh sleep set (tag 0 = all buckets, or the SLEEP bucket bit 2) with
  * non-zero bandwidth. Such a vote keeps DDR/NoC up in system sleep
  * ("DDR AUX / HLOS has blocked power collapse"). First 3 suspends, then
  * every 50th.
  */
-static int icc_haydn_pm_notify(struct notifier_block *nb,
-			       unsigned long action, void *data)
+static int icc_haydn_syscore_suspend(void)
 {
 	static unsigned int count;
 	struct icc_provider *provider;
@@ -1169,18 +1169,18 @@ static int icc_haydn_pm_notify(struct notifier_block *nb,
 	struct icc_req *r;
 	int shown = 0;
 
-	if (action != PM_SUSPEND_PREPARE)
-		return NOTIFY_DONE;
 	count++;
 	if (count > 3 && count % 50)
-		return NOTIFY_DONE;
+		return 0;
 	if (!mutex_trylock(&icc_lock))
-		return NOTIFY_DONE;
+		return 0;
 
 	pr_info("haydn-icc: suspend %u, synced_state=%d, sleep-set votes:\n",
 		count, synced_state);
 	list_for_each_entry(provider, &icc_providers, provider_list) {
 		list_for_each_entry(n, &provider->nodes, node_list) {
+			if (n->name && strstr(n->name, "epss_l3"))
+				continue;	/* CPU L3, not an RPMh vote */
 			hlist_for_each_entry(r, &n->req_list, req_node) {
 				if (!r->enabled || (!r->avg_bw && !r->peak_bw))
 					continue;
@@ -1197,18 +1197,18 @@ static int icc_haydn_pm_notify(struct notifier_block *nb,
 out:
 	pr_info("haydn-icc: %d sleep-set votes\n", shown);
 	mutex_unlock(&icc_lock);
-	return NOTIFY_DONE;
+	return 0;
 }
 
-static struct notifier_block icc_haydn_pm_nb = {
-	.notifier_call = icc_haydn_pm_notify,
+static struct syscore_ops icc_haydn_syscore_ops = {
+	.suspend = icc_haydn_syscore_suspend,
 };
 #endif
 
 static int __init icc_init(void)
 {
 #ifdef CONFIG_HAYDN_BOOTLOG
-	register_pm_notifier(&icc_haydn_pm_nb);
+	register_syscore_ops(&icc_haydn_syscore_ops);
 #endif
 	struct device_node *root = of_find_node_by_path("/");
 
