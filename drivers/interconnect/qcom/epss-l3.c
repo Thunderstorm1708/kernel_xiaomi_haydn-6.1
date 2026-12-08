@@ -138,6 +138,20 @@ static int qcom_icc_aggregate(struct icc_node *node, u32 tag, u32 avg_bw,
 	return 0;
 }
 
+/*
+ * haydn: report no boot-time bandwidth. Without get_bw the core starts every
+ * L3 node at INT_MAX until icc_sync_state() has run for all providers, which
+ * never happens here (the RPMh NoC providers use their own sync_state), so
+ * the L3 vote stayed at the top frequency forever whatever memlat asked.
+ */
+static int qcom_icc_l3_get_bw(struct icc_node *node, u32 *avg, u32 *peak)
+{
+	*avg = 0;
+	*peak = 0;
+
+	return 0;
+}
+
 static int qcom_icc_l3_cpu_set(struct icc_node *src, struct icc_node *dst)
 {
 	struct qcom_epss_l3_icc_provider *qp;
@@ -251,6 +265,7 @@ static int qcom_epss_l3_probe(struct platform_device *pdev)
 	provider->dev = &pdev->dev;
 	provider->set = qcom_icc_l3_cpu_set;
 	provider->aggregate = qcom_icc_aggregate;
+	provider->get_bw = qcom_icc_l3_get_bw;
 	provider->xlate = of_icc_xlate_onecell;
 	provider->data = data;
 
