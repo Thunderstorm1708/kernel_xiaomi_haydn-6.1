@@ -122,13 +122,15 @@
 		qcom,boot-option = <0x1>;
 		qcom,aux-clk-freq = <20>; /* 19.2 MHz */
 		/*
-		 * haydn 6.1: no PCIe DRV. The ADSP never opens the pcie_drv
-		 * glink channel on 6.1, so with drv-supported cnss2 rejected
-		 * every WLAN link suspend; the link stayed in D0 with its
-		 * XO-sourced clocks on and the SoC never reached AOSS/CX sleep.
-		 * Without it WLAN suspends the stock non-DRV way: WoW armed,
-		 * link down, wake through WAKE# (gpio 96).
+		 * haydn: PCIe DRV, as on stock 5.4. While the SoC sleeps the
+		 * ADSP keeps the WLAN link in L1ss; the WLAN firmware does not
+		 * support non-DRV (link down) suspend (#116: firmware page
+		 * fault wake on every link down, 529 of 536 suspends aborted).
+		 * The 6.1 pci-msm only sets up DRV from qcom,drv-name; cnss2
+		 * still reads qcom,drv-supported, so both are needed.
 		 */
+		qcom,drv-supported;
+		qcom,drv-name = "lpass";
 		qcom,l1ss-sleep-disable = <0x1>;
 		qcom,drv-l1ss-timeout-us = <5000>;
 		qcom,no-l0s-supported;

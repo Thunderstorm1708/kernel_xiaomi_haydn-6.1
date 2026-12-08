@@ -3284,6 +3284,7 @@ MODULE_PARM_DESC(wlan_pcie_runtime_pm, "Allow WLAN PCIe runtime link suspend (ha
 static int cnss_pci_suspend(struct device *dev)
 {
 	int ret = 0;
+	bool keep_link = false;
 	struct cnss_pci_data *pci_priv = cnss_get_pci_priv(to_pci_dev(dev));
 	struct cnss_plat_data *plat_priv;
 
@@ -3310,9 +3311,14 @@ static int cnss_pci_suspend(struct device *dev)
 		pci_priv->drv_connected_last =
 			cnss_pci_get_drv_connected(pci_priv);
 		if (!pci_priv->drv_connected_last) {
-			cnss_pr_dbg("Firmware does not support non-DRV suspend, reject\n");
-			ret = -EAGAIN;
-			goto out;
+			/*
+			 * haydn: the firmware cannot suspend without DRV
+			 * (page fault wake on link down). Rejecting here
+			 * aborted every system suspend; keep the link up
+			 * for this suspend instead and let the SoC sleep.
+			 */
+			pr_info_once("cnss: PCIe DRV not connected, keeping the WLAN link up in suspend\n");
+			keep_link = true;
 		}
 	}
 
@@ -3322,7 +3328,7 @@ static int cnss_pci_suspend(struct device *dev)
 	if (ret)
 		goto clear_flag;
 
-	if (!pci_priv->disable_pc) {
+	if (!pci_priv->disable_pc && !keep_link) {
 		mutex_lock(&pci_priv->bus_lock);
 		ret = cnss_pci_suspend_bus(pci_priv);
 		mutex_unlock(&pci_priv->bus_lock);
@@ -3395,7 +3401,10 @@ static int cnss_pci_suspend_noirq(struct device *dev)
 	if (driver_ops && driver_ops->suspend_noirq)
 		ret = driver_ops->suspend_noirq(pci_dev);
 
-	if (pci_priv->disable_pc && !pci_dev->state_saved &&
+	/* haydn: also when the link was kept up without DRV */
+	if ((pci_priv->disable_pc ||
+	     pci_priv->pci_link_state == PCI_LINK_UP) &&
+	    !pci_dev->state_saved &&
 	    !pci_priv->plat_priv->use_pm_domain)
 		pci_save_state(pci_dev);
 
