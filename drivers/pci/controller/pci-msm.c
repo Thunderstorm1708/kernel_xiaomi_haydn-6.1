@@ -10907,6 +10907,7 @@ static void msm_pcie_drv_connect_notify_all(struct work_struct *work)
 
 		mutex_lock(&pcie_itr->drv_pc_lock);
 		drv_info->ep_connected = true;
+		pr_info("msm_pcie: RC%d: DRV connected\n", pcie_itr->rc_idx);
 
 		if (pcie_itr->drv_disable_pc_vote)
 			queue_work(mpcie_wq, &pcie_itr->drv_disable_pc_work);

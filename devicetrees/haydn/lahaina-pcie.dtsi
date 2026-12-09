@@ -121,7 +121,16 @@
 
 		qcom,boot-option = <0x1>;
 		qcom,aux-clk-freq = <20>; /* 19.2 MHz */
+		/*
+		 * haydn: PCIe DRV, as on stock 5.4. While the SoC sleeps the
+		 * ADSP keeps the WLAN link in L1ss; the WLAN firmware does not
+		 * support non-DRV (link down) suspend (#116: firmware page
+		 * fault wake on every link down, 529 of 536 suspends aborted).
+		 * The 6.1 pci-msm only sets up DRV from qcom,drv-name; cnss2
+		 * still reads qcom,drv-supported, so both are needed.
+		 */
 		qcom,drv-supported;
+		qcom,drv-name = "lpass";
 		qcom,l1ss-sleep-disable = <0x1>;
 		qcom,drv-l1ss-timeout-us = <5000>;
 		qcom,no-l0s-supported;
