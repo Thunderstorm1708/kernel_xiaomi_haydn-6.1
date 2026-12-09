@@ -130,7 +130,7 @@ AnyKernel3 is cloned at build time (osm0sis/AnyKernel3, pinned to `41f04bd`).
 
 ## Status
 
-Confirmed on the phone with the 6.1 test build #100:
+Confirmed on the phone with the 6.1 test builds #100-#117:
 
 | Area | State |
 | --- | --- |
@@ -140,10 +140,11 @@ Confirmed on the phone with the 6.1 test build #100:
 | Mobile data, calls (audio both ways, proximity), ringtone | works |
 | Audio, Dolby, cs35l41 amps, ultrasound proximity | works |
 | Sensors (SLPI) | works |
-| Camera, video recording | works (one recording failed once, not reproduced) |
+| Camera, video recording | works (CDSP up since #111) |
 | Video playback (YouTube, hardware decoder) | works |
 | CPU idle (LPM) | works (#98: 27 min without stalls) |
-| CDSP | disabled (firmware asserts at boot, see TODO) |
+| CDSP, CVP | works (#111) |
+| Deep sleep / idle drain, Wi-Fi on | works (#117: ~0.5 %/h overnight, system sleep in 93 % of suspended time over two days) |
 
 ## Changes against 6.1
 
@@ -182,7 +183,9 @@ Confirmed on the phone with the 6.1 test build #100:
 
 * ADSP/CDSP/SLPI/MPSS as 6.1 `qcom_q6v5_pas` remoteprocs
   (`qcom,lahaina-*-pas`, values from the msm-5.10 pil-tz nodes, boot on
-  probe); SPSS as `qcom,lahaina-spss-pas`. `qcom_ssr_last_event()` added for
+  probe, except the CDSP: the 5.4 vendor init starts it through
+  `/sys/kernel/boot_cdsp/boot` (cdsp-loader) once its firmware partition is
+  up, as on 5.4); SPSS as `qcom,lahaina-spss-pas`. `qcom_ssr_last_event()` added for
   the audio notifier. Recovery is on by default (the 5.4 userspace sets
   it through the msm-5.4 `restart_level` node, not remoteproc).
 * `drivers/misc/haydn_bringup/subsys_compat.c` (`CONFIG_HAYDN_SUBSYS_COMPAT`),
@@ -201,6 +204,12 @@ Confirmed on the phone with the 6.1 test build #100:
     probe).
   - `restart_level` is writable: vendor init writes `related` to every
     subsystem and failed each write on a read-only attribute.
+* `qcom_q6v5`: once a DSP is offline its watchdog IRQ is masked until the
+  next start. A crashed DSP kept its watchdog line asserted and the IRQ
+  storm froze the phone (#110).
+* **6.1** `msm_cvp`: the 6.1 CDSP glink edge node is named `glink-edge`;
+  accept it by its `qcom,glink-label`/`label` "cdsp" (CVP never probed, the
+  camera HAL's CVP session timed out).
 
 ### IOMMU
 
@@ -235,6 +244,14 @@ Confirmed on the phone with the 6.1 test build #100:
   RC ranges as invalid), 6.1 clock/reset/supply names (`gdsc-core-vdd`,
   `vreg-1p2`, per-clock frequencies). `pci-msm`: clear the RC pointer when
   probe fails (cnss2 used freed memory, oops #57).
+* **6.1** PCIe0/WLAN use PCIe DRV in system suspend, as on 5.4: the ADSP
+  keeps the link in L1ss while the SoC sleeps. The 6.1 `pci-msm` only sets
+  up DRV from `qcom,drv-name = "lpass"`; the 5.4 `qcom,drv-supported` is
+  only read by cnss2, so with just that one cnss2 waited for a DRV connect
+  that never came and PCIe0 held XO in every suspend (no system sleep,
+  ~2 %/h). Both properties are set now (log: "msm_pcie: RC0: DRV connected").
+  The WLAN firmware does not support non-DRV (link down) suspend: it wakes
+  the host with a page fault right after PERST (#116).
 * USB from 5.10: dwc3-msm/xhci-plat host-mode fixes, UCSI skips GET_PDOS
   (the 5.4 ADSP charger firmware never answers it). `f_fs`: keep
   `functionfs_bind`/`ffs_closed` out of line (kretprobed by f_fs_ipc_log).
@@ -265,6 +282,21 @@ Confirmed on the phone with the 6.1 test build #100:
   `sched_busy_hysteresis_enable_cpus`, `sched_min_task_util_for_boost`,
   `sched_min_task_util_for_colocation`) also under `/proc/sys/kernel`, the
   msm-5.4 paths libperfmgr writes (6.1 has them under `/proc/sys/walt`).
+* **6.1** driver core: backport of the 6.4 fw_devlink sync_state timeout.
+  A provider whose DT consumers never all bind (unused nodes) kept its
+  boot-on clocks and votes forever; 30 s after the deferred probe timeout
+  pending `sync_state()` calls are forced ("Timed out. Forcing
+  sync_state()").
+* **6.1** `epss-l3`: no `get_bw`, so the interconnect core started every
+  CPU L3 node at INT_MAX until `icc_sync_state()` had run for all
+  providers, which never happens on lahaina (the RPMh NoCs use their own
+  sync_state): L3 stayed at its top frequency. Report 0 at boot.
+* **6.1** perf: `find_get_context()` runs the LSM perf_event{cpu} check for
+  kernel counters too (5.5+); the 5.4 sepolicy has no rule for it and the
+  memlat governors failed to create their counters. Skip it for kernel
+  owned events.
+* Config: power-efficient workqueues by default, `NR_CPUS=8`, no
+  `clk_ignore_unused`/`pd_ignore_unused` (never used on 5.4).
 * Touch: the focaltech driver holds a 100 us CPU latency QoS request from
   the touch IRQ until 200 ms after the last report, so cores in deep idle
   do not add up to ~1 ms per touch event (no frequency boost).
@@ -358,6 +390,16 @@ Confirmed on the phone with the 6.1 test build #100:
   mdt + PAS 0xf; 5.10 `msm_ipa.h` (the 6.1 dataipa ioctl numbers differ).
 * cnss2 (QCA6490 over PCIe), qcacld-3.0 with cfg80211 per-link wrappers for
   6.1.
+* WLAN suspend: link PM in system suspend through DRV (see PCIe). If DRV is
+  not connected at suspend the link stays up for that suspend instead of
+  aborting it. Runtime link suspend stays off
+  (`cnss2.wlan_pcie_runtime_pm=0`): it cycled on every packet and crashed
+  the firmware (MHI state 0x45 assert, scheduler watchdog bite, #112).
+  **6.1** MHI: `mhi_pm_resume_force()` continues on a non-M3 state as
+  upstream does, and cnss2 restarts WLAN if the MHI resume still fails
+  (otherwise cnss stays in SUSPEND and every later system suspend aborts).
+* qca-wifi-host-cmn: `unsafe_memcpy()` for the netlink log/PTT messages
+  (6.1 FORTIFY field-spanning WARN at boot).
 * **6.1** hotspot: since 5.12 cfg80211 calls `add/del_virtual_intf` with
   the wiphy mutex held, and its NETDEV_REGISTER/UNREGISTER notifier takes
   that mutex again for a wdev it did not register. qcacld registered the
@@ -449,25 +491,23 @@ Fixes are found on diag, then committed to main without the diag code.
 | #99, #100 | YouTube plays | RBR lookup by dma_buf; everything above confirmed on #100 |
 | #101 | smoother scrolling; hotspot hangs Wi-Fi | schedutil up/down rate limits, WALT kernel/ tunables, touch latency QoS |
 | #103 | hotspot works | qcacld virtual interfaces registered through cfg80211 |
+| #105, #106 | speakerphone cut-outs fixed | cs35l41 receiver amp names without the component prefix |
+| #108-#111 | camera "can't connect"; freeze after boot | CDSP via cdsp-loader, CVP glink edge, q6v5 watchdog IRQ mask; perf LSM, sync_state backport |
+| #112, #113 | Wi-Fi runtime suspend crash while streaming | runtime link suspend off |
+| #114-#116 | still ~3 %/h idle | MHI forced resume; firmware page fault on link down |
+| #117 | ~0.5 %/h idle with Wi-Fi on | PCIe DRV (`qcom,drv-name`), epss-l3 boot bandwidth |
 
 ## Known issues and TODO
 
-* **CDSP disabled**: the CDSP firmware asserts in memheap.c ~0.1 s after it
-  starts, every boot; its recovery then blocks in the glink teardown and every
-  interconnect voter hangs behind it. Only compute/camera offload needs it.
-* **Heat / power**: the phone runs warmer than on 5.4/5.10 (idle 37-40 °C).
-  To compare: governor and rate limits (the ROM sets schedutil, WALT has its
-  own governor), `clk_ignore_unused`/`pd_ignore_unused`, thermal zone and
-  cooling-device binding, devfreq governors.
+* `wifi_therm` reads ~63 °C even with Wi-Fi off (bogus ADC channel/scaling).
 * Flashlight QS tile turns grey once the torch is on (SystemUI:
   "FlashlightMapper: invalid Level data. level:0, max:500"; the HAL
   advertises torch strength up to the 500 mA torch current but reports
   level 0). Also on 5.10, not on 5.4; to compare with the 5.4 log.
 * libperfmgr `cpu.uclamp` writes fail (percent vs raw values); not a kernel
   regression.
-* One video recording failed once on #100 and was not reproduced.
-* `clk_ignore_unused`/`pd_ignore_unused` are still needed; dropping them needs
-  a full test of every block.
+* KGSL warns once at boot in `kgsl_memdesc_init` (I/O coherency off on
+  haydn); harmless.
 
 ## Porting to another kernel: checklist
 
