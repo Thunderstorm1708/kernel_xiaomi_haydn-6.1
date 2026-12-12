@@ -9,6 +9,7 @@
 #include <trace/hooks/sched.h>
 
 #include "haydn_adaptive.h"
+#include <linux/input.h>
 #ifdef CONFIG_HAYDN_CPUFREQ_TRACE
 #include <linux/power_supply.h>
 #include <linux/thermal.h>
@@ -157,6 +158,82 @@ static bool sugov_should_update_freq(struct sugov_policy *sg_policy, u64 time)
 	return delta_ns >= sg_policy->freq_update_delay_ns;
 }
 
+/*
+ * Last touch/key input, in sched_clock time. Never hold at the knee while
+ * the user is interacting: the ROM's touch boost does not always reach the
+ * process that draws (SystemUI's quick settings, for one).
+ */
+#define HAYDN_INPUT_NS	(150 * NSEC_PER_MSEC)
+static u64 haydn_last_input;
+
+static void haydn_input_event(struct input_handle *handle, unsigned int type,
+			      unsigned int code, int value)
+{
+	if (type == EV_ABS || type == EV_KEY)
+		WRITE_ONCE(haydn_last_input, sched_clock());
+}
+
+static int haydn_input_connect(struct input_handler *handler,
+			       struct input_dev *dev,
+			       const struct input_device_id *id)
+{
+	struct input_handle *handle;
+	int err;
+
+	handle = kzalloc(sizeof(*handle), GFP_KERNEL);
+	if (!handle)
+		return -ENOMEM;
+	handle->dev = dev;
+	handle->handler = handler;
+	handle->name = "haydn_sugov";
+	err = input_register_handle(handle);
+	if (!err) {
+		err = input_open_device(handle);
+		if (!err)
+			return 0;
+		input_unregister_handle(handle);
+	}
+	kfree(handle);
+	return err;
+}
+
+static void haydn_input_disconnect(struct input_handle *handle)
+{
+	input_close_device(handle);
+	input_unregister_handle(handle);
+	kfree(handle);
+}
+
+static const struct input_device_id haydn_input_ids[] = {
+	{	/* touchscreens */
+		.flags = INPUT_DEVICE_ID_MATCH_EVBIT | INPUT_DEVICE_ID_MATCH_ABSBIT,
+		.evbit = { BIT_MASK(EV_ABS) },
+		.absbit = { [BIT_WORD(ABS_MT_POSITION_X)] =
+			    BIT_MASK(ABS_MT_POSITION_X) },
+	},
+	{	/* keys (power, volume) */
+		.flags = INPUT_DEVICE_ID_MATCH_EVBIT,
+		.evbit = { BIT_MASK(EV_KEY) },
+	},
+	{ }
+};
+
+static struct input_handler haydn_input_handler = {
+	.event		= haydn_input_event,
+	.connect	= haydn_input_connect,
+	.disconnect	= haydn_input_disconnect,
+	.name		= "haydn_sugov",
+	.id_table	= haydn_input_ids,
+};
+
+static int __init haydn_input_init(void)
+{
+	if (!IS_ENABLED(CONFIG_CPU_FREQ_GOV_SCHEDUTIL_HAYDN))
+		return 0;
+	return input_register_handler(&haydn_input_handler);
+}
+late_initcall(haydn_input_init);
+
 /* ~8.4 ms windows for the haydn target load controller */
 #define HAYDN_SUGOV_WIN_SHIFT	23
 
@@ -202,6 +279,7 @@ static unsigned long haydn_sugov_freq(struct sugov_policy *sg_policy,
 			haydn_pct_to_tl(t->haydn_tload_max));
 
 	urgent = sg_policy->haydn_boosted ||
+		 sched_clock() - READ_ONCE(haydn_last_input) < HAYDN_INPUT_NS ||
 		 (policy->cur >= t->haydn_knee_freq &&
 		  util * 100 >= cap_cur * 95);
 
@@ -219,6 +297,7 @@ static unsigned long haydn_sugov_freq(struct sugov_policy *sg_policy,
 		ad->n_boost += sg_policy->haydn_boosted;
 		ad->util_sum += u;
 		ad->freq_sum += min_t(unsigned long, freq, fmax) / 1000;
+		ad->cur_sum += policy->cur / 1000;
 		if (u > ad->util_max)
 			ad->util_max = u;
 	}
@@ -831,7 +910,8 @@ static void haydn_sugov_tunables_init(struct cpufreq_policy *policy,
 	tunables->haydn_tload_min = 65;
 	tunables->haydn_tload_max = 90;
 
-	if (cap < SCHED_CAPACITY_SCALE / 2 || !policy->freq_table)
+	/* no knee on the little cluster (the one with cpu0) */
+	if (cpumask_test_cpu(0, policy->related_cpus) || !policy->freq_table)
 		return;
 
 	cpufreq_for_each_valid_entry(pos, policy->freq_table)
@@ -1081,14 +1161,15 @@ static void sugov_exit(struct cpufreq_policy *policy)
  *
  * hzt <ms> [i=<uA> t=<little>,<big>,<prime>,<gpu>,<skin> (deg C)]
  * then per policy:
- *   <cpu>:<dec>,<avg util>,<max util>,<boosted>,<sat>,<over>,<hold>,<avg MHz>,<tload %>
+ *   <cpu>:<dec>,<avg util>,<max util>,<boosted>,<sat>,<over>,<hold>,
+ *         <avg requested MHz>,<tload %>,<avg running MHz>
  * util in 1/1024 of the cluster capacity; dec/boosted are decisions,
  * sat/over are ~8 ms windows, hold are knee holds, all in the interval.
  */
 #define HAYDN_TRACE_MS	250
 
 struct haydn_trace_prev {
-	u64 n_dec, n_boost, util_sum, freq_sum, n_sat, n_over, n_hold;
+	u64 n_dec, n_boost, util_sum, freq_sum, cur_sum, n_sat, n_over, n_hold;
 };
 
 static struct sugov_policy *haydn_trace_pol[NR_CPUS];
@@ -1128,16 +1209,18 @@ static void haydn_trace_fn(struct work_struct *work)
 
 		len += scnprintf(line + len, sizeof(line) - len, " t=");
 		for (cpu = 0; cpu < ARRAY_SIZE(haydn_trace_tz); cpu++) {
-			int temp = 0;
+			int temp = 0, err;
 
 			if (IS_ERR_OR_NULL(haydn_trace_tz[cpu]))
 				haydn_trace_tz[cpu] = thermal_zone_get_zone_by_name(
 						haydn_trace_tz_names[cpu]);
-			if (IS_ERR(haydn_trace_tz[cpu]) ||
-			    thermal_zone_get_temp(haydn_trace_tz[cpu], &temp))
-				temp = 0;
-			len += scnprintf(line + len, sizeof(line) - len, "%s%d",
-					 cpu ? "," : "", temp / 1000);
+			err = IS_ERR(haydn_trace_tz[cpu]) ?
+			      PTR_ERR(haydn_trace_tz[cpu]) :
+			      thermal_zone_get_temp(haydn_trace_tz[cpu], &temp);
+			/* a failed read shows as e<errno> */
+			len += scnprintf(line + len, sizeof(line) - len,
+					 err ? "%se%d" : "%s%d", cpu ? "," : "",
+					 err ? -err : temp / 1000);
 		}
 	}
 
@@ -1153,7 +1236,7 @@ static void haydn_trace_fn(struct work_struct *work)
 		dec = READ_ONCE(ad->n_dec) - p->n_dec;
 		n = dec ? dec : 1;
 		len += scnprintf(line + len, sizeof(line) - len,
-			" %d:%llu,%llu,%u,%llu,%llu,%llu,%llu,%llu,%u", cpu, dec,
+			" %d:%llu,%llu,%u,%llu,%llu,%llu,%llu,%llu,%u,%llu", cpu, dec,
 			div64_u64(READ_ONCE(ad->util_sum) - p->util_sum, n),
 			READ_ONCE(ad->util_max),
 			READ_ONCE(ad->n_boost) - p->n_boost,
@@ -1162,12 +1245,14 @@ static void haydn_trace_fn(struct work_struct *work)
 			READ_ONCE(ad->n_knee_hold) - p->n_hold,
 			div64_u64(READ_ONCE(ad->freq_sum) - p->freq_sum, n),
 			DIV_ROUND_CLOSEST(READ_ONCE(ad->tload) * 100,
-					  HAYDN_TL_SCALE));
+					  HAYDN_TL_SCALE),
+			div64_u64(READ_ONCE(ad->cur_sum) - p->cur_sum, n));
 		WRITE_ONCE(ad->util_max, 0);
 		p->n_dec = ad->n_dec;
 		p->n_boost = ad->n_boost;
 		p->util_sum = ad->util_sum;
 		p->freq_sum = ad->freq_sum;
+		p->cur_sum = ad->cur_sum;
 		p->n_sat = ad->n_sat;
 		p->n_over = ad->n_over;
 		p->n_hold = ad->n_knee_hold;

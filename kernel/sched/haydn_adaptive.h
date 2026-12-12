@@ -63,6 +63,7 @@ struct haydn_ad {
 	u64		n_boost;
 	u64		util_sum;	/* util in 1/1024 of the policy cap */
 	u64		freq_sum;	/* chosen frequency, MHz */
+	u64		cur_sum;	/* frequency it was running at, MHz */
 	unsigned int	util_max;	/* reset by the trace reader */
 };
 
