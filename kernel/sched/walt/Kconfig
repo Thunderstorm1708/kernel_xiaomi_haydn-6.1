@@ -30,6 +30,19 @@ config SCHED_WALT_DEBUG
 	  in scenarios like RT throttling and sleeping while in atomic
 	  context etc.
 
+config SCHED_WALT_HAYDN_ADAPTIVE
+	bool "haydn adaptive frequency selection in the walt governor"
+	depends on SCHED_WALT
+	default n
+	help
+	  Turn on the walt governor's haydn_mode on every policy by default:
+	  a per-policy target load that adapts to saturation and
+	  over-provisioning, and a short hold at the knee frequency on the
+	  big and prime clusters. Only the util to frequency step changes;
+	  WALT load tracking, boosts, caps and rate limits stay as they are.
+	  It can be switched per policy through
+	  /sys/devices/system/cpu/cpufreq/policy*/walt/haydn_mode.
+
 config SCHED_CONSERVATIVE_BOOST_LPM_BIAS
 	bool "Enable LPM bias if conservative boost is enabled"
 	default n

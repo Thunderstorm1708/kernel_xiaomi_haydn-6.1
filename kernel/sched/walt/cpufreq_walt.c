@@ -15,6 +15,7 @@
 
 #include "walt.h"
 #include "trace.h"
+#include "haydn_adaptive.h"
 
 struct waltgov_tunables {
 	struct gov_attr_set	attr_set;
@@ -31,6 +32,12 @@ struct waltgov_tunables {
 	unsigned int		target_load_shift;
 	bool			pl;
 	int			boost;
+	/* haydn adaptive frequency selection, see haydn_adaptive.h */
+	unsigned int		haydn_mode;
+	unsigned int		haydn_knee_freq;
+	unsigned int		haydn_knee_hold_us;
+	unsigned int		haydn_tload_min;
+	unsigned int		haydn_tload_max;
 };
 
 struct waltgov_policy {
@@ -64,6 +71,8 @@ struct waltgov_policy {
 	bool			limits_changed;
 	bool			need_freq_update;
 	bool			thermal_isolated;
+
+	struct haydn_ad		haydn;
 };
 
 struct waltgov_cpu {
@@ -291,7 +300,20 @@ static unsigned int get_next_freq(struct waltgov_policy *wg_policy,
 		}
 	}
 
-	raw_freq = walt_map_util_freq(util, wg_policy, max, wg_driv_cpu->cpu);
+	if (wg_policy->tunables->haydn_mode) {
+		unsigned int knee = wg_policy->tunables->haydn_knee_freq;
+		bool urgent = wg_driv_cpu->reasons ||
+			(policy->cur >= knee && util * 100 >=
+			 freq_to_util(wg_policy, policy->cur) * 95);
+
+		raw_freq = haydn_ad_map(&wg_policy->haydn, util, max,
+				policy->cpuinfo.max_freq,
+				knee,
+				(u64)wg_policy->tunables->haydn_knee_hold_us * NSEC_PER_USEC,
+				urgent, time);
+	} else {
+		raw_freq = walt_map_util_freq(util, wg_policy, max, wg_driv_cpu->cpu);
+	}
 	freq = raw_freq;
 
 	cluster = cpu_cluster(policy->cpu);
@@ -439,6 +461,7 @@ static unsigned int waltgov_next_freq_shared(struct waltgov_cpu *wg_cpu, u64 tim
 	struct waltgov_policy *wg_policy = wg_cpu->wg_policy;
 	struct cpufreq_policy *policy = wg_policy->policy;
 	unsigned long util = 0, max = 1;
+	unsigned long raw_util = 0, raw_max = 1;
 	unsigned int j;
 	int boost = wg_policy->tunables->boost;
 
@@ -466,9 +489,16 @@ static unsigned int waltgov_next_freq_shared(struct waltgov_cpu *wg_cpu, u64 tim
 			max = j_max;
 			wg_policy->driving_cpu = j;
 		}
+		if (j_util * raw_max >= j_max * raw_util) {
+			raw_util = j_util;
+			raw_max = j_max;
+		}
 
 		waltgov_walt_adjust(j_wg_cpu, j_util, j_nl, &util, &max);
 	}
+
+	wg_policy->haydn.raw_util = raw_util;
+	wg_policy->haydn.raw_max = raw_max;
 
 	return get_next_freq(wg_policy, util, max, wg_cpu, time);
 }
@@ -501,6 +531,15 @@ static void waltgov_update_freq(struct waltgov_callback *cb, u64 time,
 
 	waltgov_calc_avg_cap(wg_policy, wg_cpu->walt_load.ws,
 			   wg_policy->policy->cur);
+
+	if (wg_policy->tunables->haydn_mode)
+		haydn_ad_window(&wg_policy->haydn, wg_policy->last_ws,
+				wg_policy->avg_cap,
+				freq_to_util(wg_policy,
+					     wg_policy->policy->cpuinfo.min_freq),
+				wg_policy->max,
+				haydn_pct_to_tl(wg_policy->tunables->haydn_tload_min),
+				haydn_pct_to_tl(wg_policy->tunables->haydn_tload_max));
 
 	trace_waltgov_util_update(wg_cpu->cpu, wg_cpu->util, wg_policy->avg_cap,
 				wg_cpu->max, wg_cpu->walt_load.nl,
@@ -907,6 +946,66 @@ static ssize_t store_target_load_thresh(struct gov_attr_set *attr_set,
 	return count;
 }
 
+/* haydn adaptive frequency selection */
+static void haydn_reset_policies(struct gov_attr_set *attr_set)
+{
+	struct waltgov_policy *wg_policy;
+
+	list_for_each_entry(wg_policy, &attr_set->policy_list, tunables_hook) {
+		unsigned long flags;
+
+		raw_spin_lock_irqsave(&wg_policy->update_lock, flags);
+		haydn_ad_reset(&wg_policy->haydn);
+		wg_policy->need_freq_update = true;
+		raw_spin_unlock_irqrestore(&wg_policy->update_lock, flags);
+	}
+}
+
+#define haydn_attr(name, lo, hi, reset)					\
+static ssize_t show_##name(struct gov_attr_set *attr_set, char *buf)	\
+{									\
+	return scnprintf(buf, PAGE_SIZE, "%u\n",			\
+			 to_waltgov_tunables(attr_set)->name);		\
+}									\
+static ssize_t store_##name(struct gov_attr_set *attr_set,		\
+			    const char *buf, size_t count)		\
+{									\
+	struct waltgov_tunables *tunables = to_waltgov_tunables(attr_set); \
+	unsigned int val;						\
+									\
+	if (kstrtouint(buf, 10, &val) || val < (lo) || val > (hi))	\
+		return -EINVAL;						\
+	tunables->name = val;						\
+	if (reset)							\
+		haydn_reset_policies(attr_set);				\
+	return count;							\
+}									\
+WALTGOV_ATTR_RW(name)
+
+haydn_attr(haydn_mode, 0, 1, true);
+haydn_attr(haydn_knee_freq, 0, UINT_MAX, false);
+haydn_attr(haydn_knee_hold_us, 0, 1000000, false);
+haydn_attr(haydn_tload_min, 50, 95, true);
+haydn_attr(haydn_tload_max, 50, 95, true);
+
+static ssize_t haydn_stats_show(struct gov_attr_set *attr_set, char *buf)
+{
+	struct waltgov_policy *wg_policy;
+	ssize_t len = 0;
+
+	list_for_each_entry(wg_policy, &attr_set->policy_list, tunables_hook) {
+		struct haydn_ad *ad = &wg_policy->haydn;
+
+		len += scnprintf(buf + len, PAGE_SIZE - len,
+			"policy%u tload=%u%% windows=%llu sat=%llu over=%llu knee_hold=%llu\n",
+			wg_policy->policy->cpu,
+			DIV_ROUND_CLOSEST(ad->tload * 100, HAYDN_TL_SCALE),
+			ad->n_windows, ad->n_sat, ad->n_over, ad->n_knee_hold);
+	}
+	return len;
+}
+static struct governor_attr haydn_stats = __ATTR_RO(haydn_stats);
+
 static struct governor_attr hispeed_load = __ATTR_RW(hispeed_load);
 static struct governor_attr hispeed_freq = __ATTR_RW(hispeed_freq);
 static struct governor_attr rtg_boost_freq = __ATTR_RW(rtg_boost_freq);
@@ -929,6 +1028,12 @@ static struct attribute *waltgov_attrs[] = {
 	&adaptive_high_freq.attr,
 	&target_load_thresh.attr,
 	&target_load_shift.attr,
+	&haydn_mode.attr,
+	&haydn_knee_freq.attr,
+	&haydn_knee_hold_us.attr,
+	&haydn_tload_min.attr,
+	&haydn_tload_max.attr,
+	&haydn_stats.attr,
 	NULL
 };
 ATTRIBUTE_GROUPS(waltgov);
@@ -1037,6 +1142,11 @@ static void waltgov_tunables_save(struct cpufreq_policy *policy,
 	cached->adaptive_high_freq_kernel = tunables->adaptive_high_freq_kernel;
 	cached->target_load_thresh = tunables->target_load_thresh;
 	cached->target_load_shift = tunables->target_load_shift;
+	cached->haydn_mode = tunables->haydn_mode;
+	cached->haydn_knee_freq = tunables->haydn_knee_freq;
+	cached->haydn_knee_hold_us = tunables->haydn_knee_hold_us;
+	cached->haydn_tload_min = tunables->haydn_tload_min;
+	cached->haydn_tload_max = tunables->haydn_tload_max;
 }
 
 static void waltgov_tunables_restore(struct cpufreq_policy *policy)
@@ -1061,6 +1171,39 @@ static void waltgov_tunables_restore(struct cpufreq_policy *policy)
 	tunables->adaptive_high_freq_kernel = cached->adaptive_high_freq_kernel;
 	tunables->target_load_thresh = cached->target_load_thresh;
 	tunables->target_load_shift = cached->target_load_shift;
+	tunables->haydn_mode = cached->haydn_mode;
+	tunables->haydn_knee_freq = cached->haydn_knee_freq;
+	tunables->haydn_knee_hold_us = cached->haydn_knee_hold_us;
+	tunables->haydn_tload_min = cached->haydn_tload_min;
+	tunables->haydn_tload_max = cached->haydn_tload_max;
+}
+
+/*
+ * haydn defaults: knee at the highest OPP at or below 80 % of fmax on the
+ * big and prime clusters (none on the little cluster), held for 20 ms on
+ * big and 40 ms on prime; target load between 65 % and 90 %.
+ */
+static void haydn_tunables_init(struct cpufreq_policy *policy,
+				struct waltgov_tunables *tunables)
+{
+	struct cpufreq_frequency_table *pos;
+	unsigned int fmax = policy->cpuinfo.max_freq;
+	unsigned int knee = 0;
+
+	tunables->haydn_mode = IS_ENABLED(CONFIG_SCHED_WALT_HAYDN_ADAPTIVE);
+	tunables->haydn_tload_min = 65;
+	tunables->haydn_tload_max = 90;
+
+	if (is_min_possible_cluster_cpu(policy->cpu) || !policy->freq_table)
+		return;
+
+	cpufreq_for_each_valid_entry(pos, policy->freq_table)
+		if (pos->frequency <= fmax / 5 * 4 && pos->frequency > knee)
+			knee = pos->frequency;
+
+	tunables->haydn_knee_freq = knee;
+	tunables->haydn_knee_hold_us =
+		is_max_possible_cluster_cpu(policy->cpu) ? 40000 : 20000;
 }
 
 bool waltgov_disabled = true;
@@ -1106,6 +1249,9 @@ static int waltgov_init(struct cpufreq_policy *policy)
 		tunables->rtg_boost_freq = DEFAULT_PRIME_RTG_BOOST_FREQ;
 	else
 		tunables->rtg_boost_freq = DEFAULT_GOLD_RTG_BOOST_FREQ;
+
+	haydn_tunables_init(policy, tunables);
+	haydn_ad_reset(&wg_policy->haydn);
 
 	policy->governor_data = wg_policy;
 	wg_policy->tunables = tunables;
