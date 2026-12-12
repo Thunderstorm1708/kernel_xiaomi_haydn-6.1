@@ -1,19 +1,19 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
- * haydn adaptive frequency selection for the walt cpufreq governor.
+ * haydn adaptive frequency selection for the schedutil and walt cpufreq
+ * governors.
  *
- * Replaces only the "util -> frequency" step of the walt governor, per
- * policy, when haydn_mode is set. WALT load tracking, task placement,
- * boosts (hispeed, rtg, pl, nwd, input/sched boost), adaptive_low/high
- * frequencies, the fmax caps, thermal isolation and the up/down rate
- * limits are all kept as they are.
+ * Replaces only the "util -> frequency" step of the governor, per policy,
+ * when haydn_mode is set. Everything else stays as it is: load tracking
+ * (PELT for schedutil, WALT for walt), uclamp and iowait boosts, the walt
+ * boosts, policy min/max (ROM boosts and thermal), the up/down rate limits.
  *
  * Two parts:
  *
- * 1. Adaptive target load. Stock walt runs every cluster at a fixed 80 %
- *    target load (freq = 1.25 * fmax * util / cap). Here each policy has
- *    its own target load that starts at 80 % and is adjusted once per
- *    WALT window from what the last window showed:
+ * 1. Adaptive target load. Stock schedutil and walt run every cluster at a
+ *    fixed 80 % target load (freq = 1.25 * fmax * util / cap). Here each
+ *    policy has its own target load that starts at 80 % and is adjusted
+ *    once per window (~8 ms for schedutil, the WALT window for walt):
  *      - saturated (busy >= 95 % of the capacity it actually ran at, and
  *        not already at fmax): more headroom, quickly (-4 %);
  *      - over-provisioned (busy < 50 % of the capacity it ran at, and
@@ -28,8 +28,9 @@
  *    knee for haydn_knee_hold_us; only demand that lasts longer goes
  *    above. A policy saturated below the knee goes to the knee first
  *    (already a big step); saturated at or above the knee it goes on up.
- *    Never held when anything latency critical drives the policy (any
- *    walt boost reason: rtg/hispeed/nwd/pl/early detection, ...).
+ *    Never held when anything latency critical drives the policy:
+ *    uclamp, RT/DL or iowait boost (schedutil), any walt boost reason
+ *    (rtg/hispeed/nwd/pl/early detection, ...).
  *
  * All integer maths, a handful of operations per decision, under the
  * policy's update_lock like the rest of the governor.

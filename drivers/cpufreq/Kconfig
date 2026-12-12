@@ -230,6 +230,18 @@ config CPU_FREQ_GOV_SCHEDUTIL
 
 comment "CPU frequency scaling drivers"
 
+config CPU_FREQ_GOV_SCHEDUTIL_HAYDN
+	bool "haydn adaptive frequency selection in schedutil (on by default)"
+	depends on CPU_FREQ_GOV_SCHEDUTIL
+	default n
+	help
+	  Turn on schedutil's haydn_mode on every policy by default: a
+	  per-policy target load that adapts to saturation and
+	  over-provisioning, and a short hold at the knee frequency on the
+	  big and prime clusters. Only the util to frequency step changes.
+	  It can be switched per policy through
+	  /sys/devices/system/cpu/cpufreq/policy*/schedutil/haydn_mode.
+
 config CPUFREQ_DT
 	tristate "Generic DT based cpufreq driver"
 	depends on HAVE_CLK && OF

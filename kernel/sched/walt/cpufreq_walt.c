@@ -15,7 +15,7 @@
 
 #include "walt.h"
 #include "trace.h"
-#include "haydn_adaptive.h"
+#include "../haydn_adaptive.h"
 
 struct waltgov_tunables {
 	struct gov_attr_set	attr_set;

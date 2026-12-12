@@ -8,6 +8,8 @@
 
 #include <trace/hooks/sched.h>
 
+#include "haydn_adaptive.h"
+
 #define IOWAIT_BOOST_MIN	(SCHED_CAPACITY_SCALE / 8)
 
 struct sugov_tunables {
@@ -16,6 +18,12 @@ struct sugov_tunables {
 	/* android/msm-5.4 schedutil: separate ramp-up and ramp-down limits */
 	unsigned int		up_rate_limit_us;
 	unsigned int		down_rate_limit_us;
+	/* haydn adaptive frequency selection, see haydn_adaptive.h */
+	unsigned int		haydn_mode;
+	unsigned int		haydn_knee_freq;
+	unsigned int		haydn_knee_hold_us;
+	unsigned int		haydn_tload_min;
+	unsigned int		haydn_tload_max;
 };
 
 struct sugov_policy {
@@ -42,6 +50,10 @@ struct sugov_policy {
 
 	bool			limits_changed;
 	bool			need_freq_update;
+
+	struct haydn_ad		haydn;
+	u64			haydn_now;
+	bool			haydn_boosted;
 };
 
 struct sugov_cpu {
@@ -54,6 +66,7 @@ struct sugov_cpu {
 	u64			last_update;
 
 	unsigned long		util;
+	unsigned long		util_raw;	/* CFS util before uclamp/RT/DL */
 	unsigned long		bw_dl;
 	unsigned long		max;
 
@@ -116,6 +129,8 @@ static bool sugov_should_update_freq(struct sugov_policy *sg_policy, u64 time)
 	if (!cpufreq_this_cpu_can_update(sg_policy->policy))
 		return false;
 
+	sg_policy->haydn_now = time;
+
 	if (unlikely(READ_ONCE(sg_policy->limits_changed))) {
 		WRITE_ONCE(sg_policy->limits_changed, false);
 		sg_policy->need_freq_update = true;
@@ -136,6 +151,59 @@ static bool sugov_should_update_freq(struct sugov_policy *sg_policy, u64 time)
 	delta_ns = time - sg_policy->last_freq_update_time;
 
 	return delta_ns >= sg_policy->freq_update_delay_ns;
+}
+
+/* ~8.4 ms windows for the haydn target load controller */
+#define HAYDN_SUGOV_WIN_SHIFT	23
+
+/*
+ * Note one CPU's utilization for the haydn controller: the CFS util before
+ * uclamp/RT/DL, and whether something boosted it (uclamp_min, RT or DL
+ * running, iowait boost), which must never be held at the knee.
+ */
+static void haydn_sugov_note(struct sugov_policy *sg_policy,
+			     struct sugov_cpu *sg_cpu, bool first)
+{
+	struct haydn_ad *ad = &sg_policy->haydn;
+	unsigned long raw = sg_cpu->util_raw;
+	bool boosted = sg_cpu->iowait_boost ||
+		       sg_cpu->util > raw + (raw >> 3) + 16;
+
+	if (first) {
+		ad->raw_util = 0;
+		ad->raw_max = 1;
+		sg_policy->haydn_boosted = false;
+	}
+	if (raw * ad->raw_max >= sg_cpu->max * ad->raw_util) {
+		ad->raw_util = raw;
+		ad->raw_max = sg_cpu->max;
+	}
+	sg_policy->haydn_boosted |= boosted;
+}
+
+static unsigned long haydn_sugov_freq(struct sugov_policy *sg_policy,
+				      unsigned long util, unsigned long max)
+{
+	struct cpufreq_policy *policy = sg_policy->policy;
+	struct sugov_tunables *t = sg_policy->tunables;
+	unsigned int fmax = policy->cpuinfo.max_freq;
+	unsigned long cap_cur = mult_frac(max, policy->cur, fmax);
+	bool urgent;
+
+	haydn_ad_window(&sg_policy->haydn,
+			sg_policy->haydn_now >> HAYDN_SUGOV_WIN_SHIFT, cap_cur,
+			mult_frac(max, policy->cpuinfo.min_freq, fmax), max,
+			haydn_pct_to_tl(t->haydn_tload_min),
+			haydn_pct_to_tl(t->haydn_tload_max));
+
+	urgent = sg_policy->haydn_boosted ||
+		 (policy->cur >= t->haydn_knee_freq &&
+		  util * 100 >= cap_cur * 95);
+
+	return haydn_ad_map(&sg_policy->haydn, util, max, fmax,
+			    t->haydn_knee_freq,
+			    (u64)t->haydn_knee_hold_us * NSEC_PER_USEC,
+			    urgent, sg_policy->haydn_now);
 }
 
 static bool sugov_update_next_freq(struct sugov_policy *sg_policy, u64 time,
@@ -210,12 +278,15 @@ static unsigned int get_next_freq(struct sugov_policy *sg_policy,
 	unsigned int freq = arch_scale_freq_invariant() ?
 				policy->cpuinfo.max_freq : policy->cur;
 	unsigned long next_freq = 0;
+	unsigned long raw_util = util;
 
 	util = map_util_perf(util);
 	trace_android_vh_map_util_freq(util, freq, max, &next_freq, policy,
 			&sg_policy->need_freq_update);
 	if (next_freq)
 		freq = next_freq;
+	else if (sg_policy->tunables->haydn_mode && arch_scale_freq_invariant())
+		freq = haydn_sugov_freq(sg_policy, raw_util, max);
 	else
 		freq = map_util_freq(util, freq, max);
 
@@ -232,7 +303,8 @@ static void sugov_get_util(struct sugov_cpu *sg_cpu)
 
 	sg_cpu->max = arch_scale_cpu_capacity(sg_cpu->cpu);
 	sg_cpu->bw_dl = cpu_bw_dl(rq);
-	sg_cpu->util = effective_cpu_util(sg_cpu->cpu, cpu_util_cfs(sg_cpu->cpu),
+	sg_cpu->util_raw = cpu_util_cfs(sg_cpu->cpu);
+	sg_cpu->util = effective_cpu_util(sg_cpu->cpu, sg_cpu->util_raw,
 					  FREQUENCY_UTIL, NULL);
 }
 
@@ -394,6 +466,8 @@ static inline bool sugov_update_single_common(struct sugov_cpu *sg_cpu,
 
 	sugov_get_util(sg_cpu);
 	sugov_iowait_apply(sg_cpu, time);
+	if (sg_cpu->sg_policy->tunables->haydn_mode)
+		haydn_sugov_note(sg_cpu->sg_policy, sg_cpu, true);
 
 	return true;
 }
@@ -490,6 +564,9 @@ static unsigned int sugov_next_freq_shared(struct sugov_cpu *sg_cpu, u64 time)
 
 		sugov_get_util(j_sg_cpu);
 		sugov_iowait_apply(j_sg_cpu, time);
+		if (sg_policy->tunables->haydn_mode)
+			haydn_sugov_note(sg_policy, j_sg_cpu,
+					 j == cpumask_first(policy->cpus));
 		j_util = j_sg_cpu->util;
 		j_max = j_sg_cpu->max;
 
@@ -659,10 +736,102 @@ static ssize_t down_rate_limit_us_store(struct gov_attr_set *attr_set,
 static struct governor_attr up_rate_limit_us = __ATTR_RW(up_rate_limit_us);
 static struct governor_attr down_rate_limit_us = __ATTR_RW(down_rate_limit_us);
 
+/* haydn adaptive frequency selection */
+static void haydn_sugov_reset(struct gov_attr_set *attr_set)
+{
+	struct sugov_policy *sg_policy;
+
+	list_for_each_entry(sg_policy, &attr_set->policy_list, tunables_hook) {
+		unsigned long flags;
+
+		raw_spin_lock_irqsave(&sg_policy->update_lock, flags);
+		haydn_ad_reset(&sg_policy->haydn);
+		sg_policy->limits_changed = true;
+		raw_spin_unlock_irqrestore(&sg_policy->update_lock, flags);
+	}
+}
+
+#define haydn_sugov_attr(name, lo, hi, reset)				\
+static ssize_t name##_show(struct gov_attr_set *attr_set, char *buf)	\
+{									\
+	return sprintf(buf, "%u\n", to_sugov_tunables(attr_set)->name);	\
+}									\
+static ssize_t name##_store(struct gov_attr_set *attr_set,		\
+			    const char *buf, size_t count)		\
+{									\
+	unsigned int v;							\
+									\
+	if (kstrtouint(buf, 10, &v) || v < (lo) || v > (hi))		\
+		return -EINVAL;						\
+	to_sugov_tunables(attr_set)->name = v;				\
+	if (reset)							\
+		haydn_sugov_reset(attr_set);				\
+	return count;							\
+}									\
+static struct governor_attr name = __ATTR_RW(name)
+
+haydn_sugov_attr(haydn_mode, 0, 1, true);
+haydn_sugov_attr(haydn_knee_freq, 0, 10000000, false);
+haydn_sugov_attr(haydn_knee_hold_us, 0, 1000000, false);
+haydn_sugov_attr(haydn_tload_min, 50, 95, true);
+haydn_sugov_attr(haydn_tload_max, 50, 95, true);
+
+static ssize_t haydn_stats_show(struct gov_attr_set *attr_set, char *buf)
+{
+	struct sugov_policy *sg_policy;
+	ssize_t len = 0;
+
+	list_for_each_entry(sg_policy, &attr_set->policy_list, tunables_hook) {
+		struct haydn_ad *ad = &sg_policy->haydn;
+
+		len += scnprintf(buf + len, PAGE_SIZE - len,
+			"policy%u tload=%u%% windows=%llu sat=%llu over=%llu knee_hold=%llu\n",
+			sg_policy->policy->cpu,
+			DIV_ROUND_CLOSEST(ad->tload * 100, HAYDN_TL_SCALE),
+			ad->n_windows, ad->n_sat, ad->n_over, ad->n_knee_hold);
+	}
+	return len;
+}
+static struct governor_attr haydn_stats = __ATTR_RO(haydn_stats);
+
+/*
+ * haydn defaults: knee at the highest OPP at or below 80 % of fmax on the
+ * big and prime clusters (none on the little one), held for 20 ms on big
+ * and 40 ms on prime; target load between 65 % and 90 %.
+ */
+static void haydn_sugov_tunables_init(struct cpufreq_policy *policy,
+				      struct sugov_tunables *tunables)
+{
+	unsigned long cap = arch_scale_cpu_capacity(policy->cpu);
+	struct cpufreq_frequency_table *pos;
+	unsigned int fmax = policy->cpuinfo.max_freq;
+	unsigned int knee = 0;
+
+	tunables->haydn_mode = IS_ENABLED(CONFIG_CPU_FREQ_GOV_SCHEDUTIL_HAYDN);
+	tunables->haydn_tload_min = 65;
+	tunables->haydn_tload_max = 90;
+
+	if (cap < SCHED_CAPACITY_SCALE / 2 || !policy->freq_table)
+		return;
+
+	cpufreq_for_each_valid_entry(pos, policy->freq_table)
+		if (pos->frequency <= fmax / 5 * 4 && pos->frequency > knee)
+			knee = pos->frequency;
+
+	tunables->haydn_knee_freq = knee;
+	tunables->haydn_knee_hold_us = cap >= SCHED_CAPACITY_SCALE ? 40000 : 20000;
+}
+
 static struct attribute *sugov_attrs[] = {
 	&rate_limit_us.attr,
 	&up_rate_limit_us.attr,
 	&down_rate_limit_us.attr,
+	&haydn_mode.attr,
+	&haydn_knee_freq.attr,
+	&haydn_knee_hold_us.attr,
+	&haydn_tload_min.attr,
+	&haydn_tload_max.attr,
+	&haydn_stats.attr,
 	NULL
 };
 ATTRIBUTE_GROUPS(sugov);
@@ -828,6 +997,7 @@ static int sugov_init(struct cpufreq_policy *policy)
 
 	tunables->rate_limit_us = cpufreq_policy_transition_delay_us(policy);
 	tunables->up_rate_limit_us = tunables->rate_limit_us;
+	haydn_sugov_tunables_init(policy, tunables);
 	tunables->down_rate_limit_us = tunables->rate_limit_us;
 
 	policy->governor_data = sg_policy;
@@ -894,6 +1064,7 @@ static int sugov_start(struct cpufreq_policy *policy)
 	sg_policy->work_in_progress		= false;
 	sg_policy->limits_changed		= false;
 	sg_policy->cached_raw_freq		= 0;
+	haydn_ad_reset(&sg_policy->haydn);
 
 	sg_policy->need_freq_update = cpufreq_driver_test_flags(CPUFREQ_NEED_UPDATE_LIMITS);
 
