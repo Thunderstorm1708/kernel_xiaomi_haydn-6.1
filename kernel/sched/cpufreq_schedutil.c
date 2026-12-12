@@ -9,6 +9,9 @@
 #include <trace/hooks/sched.h>
 
 #include "haydn_adaptive.h"
+#ifdef CONFIG_HAYDN_CPUFREQ_TRACE
+#include <linux/power_supply.h>
+#endif
 
 #define IOWAIT_BOOST_MIN	(SCHED_CAPACITY_SCALE / 8)
 
@@ -188,6 +191,7 @@ static unsigned long haydn_sugov_freq(struct sugov_policy *sg_policy,
 	struct sugov_tunables *t = sg_policy->tunables;
 	unsigned int fmax = policy->cpuinfo.max_freq;
 	unsigned long cap_cur = mult_frac(max, policy->cur, fmax);
+	unsigned long freq;
 	bool urgent;
 
 	haydn_ad_window(&sg_policy->haydn,
@@ -200,10 +204,25 @@ static unsigned long haydn_sugov_freq(struct sugov_policy *sg_policy,
 		 (policy->cur >= t->haydn_knee_freq &&
 		  util * 100 >= cap_cur * 95);
 
-	return haydn_ad_map(&sg_policy->haydn, util, max, fmax,
+	freq = haydn_ad_map(&sg_policy->haydn, util, max, fmax,
 			    t->haydn_knee_freq,
 			    (u64)t->haydn_knee_hold_us * NSEC_PER_USEC,
 			    urgent, sg_policy->haydn_now);
+
+#ifdef CONFIG_HAYDN_CPUFREQ_TRACE
+	{
+		struct haydn_ad *ad = &sg_policy->haydn;
+		unsigned int u = max ? min(util * 1024 / max, 1024UL) : 0;
+
+		ad->n_dec++;
+		ad->n_boost += sg_policy->haydn_boosted;
+		ad->util_sum += u;
+		ad->freq_sum += min_t(unsigned long, freq, fmax) / 1000;
+		if (u > ad->util_max)
+			ad->util_max = u;
+	}
+#endif
+	return freq;
 }
 
 static bool sugov_update_next_freq(struct sugov_policy *sg_policy, u64 time,
@@ -1052,6 +1071,110 @@ static void sugov_exit(struct cpufreq_policy *policy)
 	cpufreq_disable_fast_switch(policy);
 }
 
+#ifdef CONFIG_HAYDN_CPUFREQ_TRACE
+/*
+ * haydn diag: one compact line per 250 ms into the kernel log (and so into
+ * logdump) for training the haydn frequency model, plus the battery
+ * current once a second. Deferrable: never wakes an idle CPU, nothing is
+ * written while the system is suspended.
+ *
+ * hzt <ms> [i=<uA>] then per policy:
+ *   <cpu>:<dec>,<avg util>,<max util>,<boosted>,<sat>,<over>,<hold>,<avg MHz>,<tload %>
+ * util in 1/1024 of the cluster capacity; dec/boosted are decisions,
+ * sat/over are ~8 ms windows, hold are knee holds, all in the interval.
+ */
+#define HAYDN_TRACE_MS	250
+
+struct haydn_trace_prev {
+	u64 n_dec, n_boost, util_sum, freq_sum, n_sat, n_over, n_hold;
+};
+
+static struct sugov_policy *haydn_trace_pol[NR_CPUS];
+static struct haydn_trace_prev haydn_trace_prev[NR_CPUS];
+static struct power_supply *haydn_trace_batt;
+static unsigned int haydn_trace_ticks;
+static DEFINE_MUTEX(haydn_trace_lock);	/* policies come and go */
+
+static void haydn_trace_fn(struct work_struct *work);
+static DECLARE_DEFERRABLE_WORK(haydn_trace_work, haydn_trace_fn);
+
+static void haydn_trace_fn(struct work_struct *work)
+{
+	char line[320];
+	int len, cpu;
+
+	mutex_lock(&haydn_trace_lock);
+	len = scnprintf(line, sizeof(line), "hzt %u",
+			jiffies_to_msecs(jiffies - INITIAL_JIFFIES));
+
+	if (!(haydn_trace_ticks++ % (1000 / HAYDN_TRACE_MS))) {
+		union power_supply_propval val;
+
+		if (!haydn_trace_batt)
+			haydn_trace_batt = power_supply_get_by_name("battery");
+		if (haydn_trace_batt &&
+		    !power_supply_get_property(haydn_trace_batt,
+				POWER_SUPPLY_PROP_CURRENT_NOW, &val))
+			len += scnprintf(line + len, sizeof(line) - len,
+					 " i=%d", val.intval);
+	}
+
+	for_each_possible_cpu(cpu) {
+		struct sugov_policy *sg = READ_ONCE(haydn_trace_pol[cpu]);
+		struct haydn_trace_prev *p = &haydn_trace_prev[cpu];
+		struct haydn_ad *ad;
+		u64 dec, n;
+
+		if (!sg)
+			continue;
+		ad = &sg->haydn;
+		dec = READ_ONCE(ad->n_dec) - p->n_dec;
+		n = dec ? dec : 1;
+		len += scnprintf(line + len, sizeof(line) - len,
+			" %d:%llu,%llu,%u,%llu,%llu,%llu,%llu,%llu,%u", cpu, dec,
+			div64_u64(READ_ONCE(ad->util_sum) - p->util_sum, n),
+			READ_ONCE(ad->util_max),
+			READ_ONCE(ad->n_boost) - p->n_boost,
+			READ_ONCE(ad->n_sat) - p->n_sat,
+			READ_ONCE(ad->n_over) - p->n_over,
+			READ_ONCE(ad->n_knee_hold) - p->n_hold,
+			div64_u64(READ_ONCE(ad->freq_sum) - p->freq_sum, n),
+			DIV_ROUND_CLOSEST(READ_ONCE(ad->tload) * 100,
+					  HAYDN_TL_SCALE));
+		WRITE_ONCE(ad->util_max, 0);
+		p->n_dec = ad->n_dec;
+		p->n_boost = ad->n_boost;
+		p->util_sum = ad->util_sum;
+		p->freq_sum = ad->freq_sum;
+		p->n_sat = ad->n_sat;
+		p->n_over = ad->n_over;
+		p->n_hold = ad->n_knee_hold;
+	}
+	mutex_unlock(&haydn_trace_lock);
+	pr_info("%s\n", line);
+	queue_delayed_work(system_power_efficient_wq, &haydn_trace_work,
+			   msecs_to_jiffies(HAYDN_TRACE_MS));
+}
+
+static void haydn_trace_attach(struct sugov_policy *sg_policy, bool on)
+{
+	static bool started;
+	unsigned int cpu = sg_policy->policy->cpu;
+
+	mutex_lock(&haydn_trace_lock);
+	memset(&haydn_trace_prev[cpu], 0, sizeof(haydn_trace_prev[cpu]));
+	WRITE_ONCE(haydn_trace_pol[cpu], on ? sg_policy : NULL);
+	mutex_unlock(&haydn_trace_lock);
+	if (on && !started) {
+		started = true;
+		queue_delayed_work(system_power_efficient_wq, &haydn_trace_work,
+				   msecs_to_jiffies(HAYDN_TRACE_MS));
+	}
+}
+#else
+static inline void haydn_trace_attach(struct sugov_policy *sg_policy, bool on) {}
+#endif
+
 static int sugov_start(struct cpufreq_policy *policy)
 {
 	struct sugov_policy *sg_policy = policy->governor_data;
@@ -1065,6 +1188,7 @@ static int sugov_start(struct cpufreq_policy *policy)
 	sg_policy->limits_changed		= false;
 	sg_policy->cached_raw_freq		= 0;
 	haydn_ad_reset(&sg_policy->haydn);
+	haydn_trace_attach(sg_policy, true);
 
 	sg_policy->need_freq_update = cpufreq_driver_test_flags(CPUFREQ_NEED_UPDATE_LIMITS);
 
@@ -1100,6 +1224,7 @@ static void sugov_stop(struct cpufreq_policy *policy)
 		cpufreq_remove_update_util_hook(cpu);
 
 	synchronize_rcu();
+	haydn_trace_attach(sg_policy, false);
 
 	if (!policy->fast_switch_enabled) {
 		irq_work_sync(&sg_policy->irq_work);

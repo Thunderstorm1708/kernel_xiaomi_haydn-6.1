@@ -242,6 +242,15 @@ config CPU_FREQ_GOV_SCHEDUTIL_HAYDN
 	  It can be switched per policy through
 	  /sys/devices/system/cpu/cpufreq/policy*/schedutil/haydn_mode.
 
+config HAYDN_CPUFREQ_TRACE
+	bool "haydn diag: trace the haydn frequency decisions into logdump"
+	depends on CPU_FREQ_GOV_SCHEDUTIL_HAYDN && HAYDN_BOOTLOG && POWER_SUPPLY
+	help
+	  Every 250 ms, one compact "hzt" line per interval with each
+	  cluster's decisions, utilization, boosts, saturation, knee holds,
+	  average frequency and target load, and the battery current once a
+	  second, for training the haydn frequency model. Diag only.
+
 config CPUFREQ_DT
 	tristate "Generic DT based cpufreq driver"
 	depends on HAVE_CLK && OF

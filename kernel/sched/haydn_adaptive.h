@@ -53,11 +53,17 @@ struct haydn_ad {
 	unsigned long	raw_max;	/* before walt boosts, and its cap */
 	unsigned int	tload;		/* current target load, /1024 */
 	bool		sat;		/* last window was saturated */
-	/* statistics (haydn_stats) */
+	/* statistics (haydn_stats), cumulative */
 	u64		n_windows;
 	u64		n_sat;
 	u64		n_over;
 	u64		n_knee_hold;
+	/* per-decision accumulators for the diag trace, cumulative */
+	u64		n_dec;
+	u64		n_boost;
+	u64		util_sum;	/* util in 1/1024 of the policy cap */
+	u64		freq_sum;	/* chosen frequency, MHz */
+	unsigned int	util_max;	/* reset by the trace reader */
 };
 
 static inline unsigned int haydn_pct_to_tl(unsigned int pct)
