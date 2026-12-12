@@ -11,6 +11,7 @@
 #include "haydn_adaptive.h"
 #ifdef CONFIG_HAYDN_CPUFREQ_TRACE
 #include <linux/power_supply.h>
+#include <linux/thermal.h>
 #endif
 
 #define IOWAIT_BOOST_MIN	(SCHED_CAPACITY_SCALE / 8)
@@ -1075,10 +1076,11 @@ static void sugov_exit(struct cpufreq_policy *policy)
 /*
  * haydn diag: one compact line per 250 ms into the kernel log (and so into
  * logdump) for training the haydn frequency model, plus the battery
- * current once a second. Deferrable: never wakes an idle CPU, nothing is
- * written while the system is suspended.
+ * current and a few temperatures once a second. Deferrable: never wakes
+ * an idle CPU, nothing is written while the system is suspended.
  *
- * hzt <ms> [i=<uA>] then per policy:
+ * hzt <ms> [i=<uA> t=<little>,<big>,<prime>,<gpu>,<skin> (deg C)]
+ * then per policy:
  *   <cpu>:<dec>,<avg util>,<max util>,<boosted>,<sat>,<over>,<hold>,<avg MHz>,<tload %>
  * util in 1/1024 of the cluster capacity; dec/boosted are decisions,
  * sat/over are ~8 ms windows, hold are knee holds, all in the interval.
@@ -1094,6 +1096,12 @@ static struct haydn_trace_prev haydn_trace_prev[NR_CPUS];
 static struct power_supply *haydn_trace_batt;
 static unsigned int haydn_trace_ticks;
 static DEFINE_MUTEX(haydn_trace_lock);	/* policies come and go */
+
+/* little, big, prime, GPU, skin (quiet_therm) */
+static const char * const haydn_trace_tz_names[] = {
+	"cpu-0-0-usr", "cpu-1-0-usr", "cpu-1-6-usr", "gpuss-0-usr", "quiet_therm",
+};
+static struct thermal_zone_device *haydn_trace_tz[ARRAY_SIZE(haydn_trace_tz_names)];
 
 static void haydn_trace_fn(struct work_struct *work);
 static DECLARE_DEFERRABLE_WORK(haydn_trace_work, haydn_trace_fn);
@@ -1117,6 +1125,20 @@ static void haydn_trace_fn(struct work_struct *work)
 				POWER_SUPPLY_PROP_CURRENT_NOW, &val))
 			len += scnprintf(line + len, sizeof(line) - len,
 					 " i=%d", val.intval);
+
+		len += scnprintf(line + len, sizeof(line) - len, " t=");
+		for (cpu = 0; cpu < ARRAY_SIZE(haydn_trace_tz); cpu++) {
+			int temp = 0;
+
+			if (IS_ERR_OR_NULL(haydn_trace_tz[cpu]))
+				haydn_trace_tz[cpu] = thermal_zone_get_zone_by_name(
+						haydn_trace_tz_names[cpu]);
+			if (IS_ERR(haydn_trace_tz[cpu]) ||
+			    thermal_zone_get_temp(haydn_trace_tz[cpu], &temp))
+				temp = 0;
+			len += scnprintf(line + len, sizeof(line) - len, "%s%d",
+					 cpu ? "," : "", temp / 1000);
+		}
 	}
 
 	for_each_possible_cpu(cpu) {
