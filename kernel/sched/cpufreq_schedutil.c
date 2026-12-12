@@ -297,7 +297,17 @@ static unsigned long haydn_sugov_freq(struct sugov_policy *sg_policy,
 		ad->n_boost += sg_policy->haydn_boosted;
 		ad->util_sum += u;
 		ad->freq_sum += min_t(unsigned long, freq, fmax) / 1000;
-		ad->cur_sum += policy->cur / 1000;
+		/* time-weighted running frequency between decisions */
+		if (ad->cur_last) {
+			u64 dt = div_u64(min_t(u64, sg_policy->haydn_now -
+					       ad->cur_last, NSEC_PER_SEC),
+					 NSEC_PER_USEC);
+
+			ad->cur_wsum += (u64)ad->cur_last_mhz * dt;
+			ad->cur_wtime += dt;
+		}
+		ad->cur_last = sg_policy->haydn_now;
+		ad->cur_last_mhz = policy->cur / 1000;
 		if (u > ad->util_max)
 			ad->util_max = u;
 	}
@@ -1162,14 +1172,15 @@ static void sugov_exit(struct cpufreq_policy *policy)
  * hzt <ms> [i=<uA> t=<little>,<big>,<prime>,<gpu>,<skin> (deg C)]
  * then per policy:
  *   <cpu>:<dec>,<avg util>,<max util>,<boosted>,<sat>,<over>,<hold>,
- *         <avg requested MHz>,<tload %>,<avg running MHz>
+ *         <avg requested MHz>,<tload %>,<time-weighted running MHz>
  * util in 1/1024 of the cluster capacity; dec/boosted are decisions,
  * sat/over are ~8 ms windows, hold are knee holds, all in the interval.
  */
 #define HAYDN_TRACE_MS	250
 
 struct haydn_trace_prev {
-	u64 n_dec, n_boost, util_sum, freq_sum, cur_sum, n_sat, n_over, n_hold;
+	u64 n_dec, n_boost, util_sum, freq_sum, cur_wsum, cur_wtime;
+	u64 n_sat, n_over, n_hold;
 };
 
 static struct sugov_policy *haydn_trace_pol[NR_CPUS];
@@ -1246,13 +1257,15 @@ static void haydn_trace_fn(struct work_struct *work)
 			div64_u64(READ_ONCE(ad->freq_sum) - p->freq_sum, n),
 			DIV_ROUND_CLOSEST(READ_ONCE(ad->tload) * 100,
 					  HAYDN_TL_SCALE),
-			div64_u64(READ_ONCE(ad->cur_sum) - p->cur_sum, n));
+			div64_u64(READ_ONCE(ad->cur_wsum) - p->cur_wsum,
+				  max_t(u64, READ_ONCE(ad->cur_wtime) - p->cur_wtime, 1)));
 		WRITE_ONCE(ad->util_max, 0);
 		p->n_dec = ad->n_dec;
 		p->n_boost = ad->n_boost;
 		p->util_sum = ad->util_sum;
 		p->freq_sum = ad->freq_sum;
-		p->cur_sum = ad->cur_sum;
+		p->cur_wsum = ad->cur_wsum;
+		p->cur_wtime = ad->cur_wtime;
 		p->n_sat = ad->n_sat;
 		p->n_over = ad->n_over;
 		p->n_hold = ad->n_knee_hold;
