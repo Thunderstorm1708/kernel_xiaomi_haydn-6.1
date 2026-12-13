@@ -73,7 +73,7 @@ static const struct haydn_ctx_param haydn_model[HAYDN_NR_CTX][HAYDN_NR_CLUSTER] 
 
 #define HAYDN_HEAVY_UTIL	450
 #define HAYDN_LIGHT_UTIL	200
-#define HAYDN_TOUCH_NS		(1000 * NSEC_PER_MSEC)
+#define HAYDN_TOUCH_NS		(2000 * NSEC_PER_MSEC)	/* incl. fling momentum */
 
 /* shared view of all clusters, smoothed util (1/1024) and boost share */
 struct haydn_view {
@@ -99,7 +99,13 @@ static inline enum haydn_ctx haydn_classify(const struct haydn_view *v,
 
 	if (b >= HAYDN_HEAVY_UTIL || p >= HAYDN_HEAVY_UTIL)
 		return HAYDN_CTX_HEAVY;
-	if (touched || (READ_ONCE(v->boost) >> 5) > 512)
+	/*
+	 * v1.2 (#130 trace): only touch makes a context interactive. Top-app
+	 * boost alone is video/music playback (YouTube 1440p60 ran big/prime
+	 * at ~1 GHz for ~170 util as "interactive"); boosted frames still
+	 * bypass the knee hold through the urgent path in schedutil.
+	 */
+	if (touched)
 		return HAYDN_CTX_INTERACTIVE;
 	if (l + b + p < HAYDN_LIGHT_UTIL)
 		return HAYDN_CTX_LIGHT;
