@@ -14,6 +14,7 @@
 #ifdef CONFIG_HAYDN_CPUFREQ_TRACE
 #include <linux/power_supply.h>
 #include <linux/thermal.h>
+#include "../../drivers/thermal/thermal_core.h"
 #endif
 
 #define IOWAIT_BOOST_MIN	(SCHED_CAPACITY_SCALE / 8)
@@ -165,7 +166,7 @@ static bool sugov_should_update_freq(struct sugov_policy *sg_policy, u64 time)
  * the user is interacting: the ROM's touch boost does not always reach the
  * process that draws (SystemUI's quick settings, for one).
  */
-#define HAYDN_INPUT_NS	(150 * NSEC_PER_MSEC)
+#define HAYDN_INPUT_NS	(500 * NSEC_PER_MSEC)	/* covers a fling */
 static u64 haydn_last_input;
 
 static void haydn_input_event(struct input_handle *handle, unsigned int type,
@@ -1224,10 +1225,23 @@ static struct thermal_zone_device *haydn_trace_tz[ARRAY_SIZE(haydn_trace_tz_name
 static void haydn_trace_fn(struct work_struct *work);
 static DECLARE_DEFERRABLE_WORK(haydn_trace_work, haydn_trace_fn);
 
+/* once: list every thermal zone (id, type, temp) to find the sensor names */
+static int haydn_trace_tz_list(struct thermal_zone_device *tz, void *data)
+{
+	int temp = 0;
+
+	thermal_zone_get_temp(tz, &temp);
+	pr_info("hzt-tz %d %s %d\n", tz->id, tz->type, temp / 1000);
+	return 0;
+}
+
 static void haydn_trace_fn(struct work_struct *work)
 {
 	char line[320];
 	int len, cpu;
+
+	if (haydn_trace_ticks == 240)		/* ~60 s after start */
+		for_each_thermal_zone(haydn_trace_tz_list, NULL);
 
 	mutex_lock(&haydn_trace_lock);
 	len = scnprintf(line, sizeof(line), "hzt %u",

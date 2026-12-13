@@ -56,11 +56,18 @@ static const struct haydn_ctx_param haydn_model[HAYDN_NR_CTX][HAYDN_NR_CLUSTER] 
 	[HAYDN_CTX_STEADY] = {
 		{ 90, 75, 95,  0 }, { 90, 75, 95, 20 }, { 90, 75, 95, 40 },
 	},
+	/*
+	 * v1.1 (#129 trace): never less headroom than stock while the user
+	 * interacts, and no knee hold (Flipkart scrolling stuttered with the
+	 * big cluster at 90 %); heavy back to stock 80 %: the lower target
+	 * only made the phone hotter and reach the thermal caps sooner
+	 * (big/prime capped to 1.67-1.9 GHz at 43-44 C skin).
+	 */
 	[HAYDN_CTX_INTERACTIVE] = {
-		{ 80, 65, 90,  0 }, { 90, 75, 95, 20 }, { 80, 65, 90, 40 },
+		{ 80, 65, 90,  0 }, { 80, 65, 90,  0 }, { 80, 65, 90,  0 },
 	},
 	[HAYDN_CTX_HEAVY] = {
-		{ 75, 65, 85,  0 }, { 75, 65, 85,  0 }, { 75, 65, 85,  0 },
+		{ 80, 70, 90,  0 }, { 80, 70, 90,  0 }, { 80, 70, 90,  0 },
 	},
 };
 
