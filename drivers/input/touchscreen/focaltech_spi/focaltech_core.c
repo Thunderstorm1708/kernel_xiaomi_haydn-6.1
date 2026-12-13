@@ -1594,7 +1594,7 @@ static int drm_notifier_callback(struct notifier_block *self,
 	}
 
 	blank = *(int *)(evdata->data);
-	FTS_INFO("DRM event:%lu, blank:%d", event, blank);
+	FTS_DEBUG("DRM event:%lu, blank:%d", event, blank);
 
 	if (event == MI_DISP_DPMS_EVENT && blank == MI_DISP_DPMS_ON) {
 		FTS_INFO("FB_BLANK_UNBLANK!\n");
