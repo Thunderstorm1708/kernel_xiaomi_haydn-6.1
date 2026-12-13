@@ -539,7 +539,8 @@ static void waltgov_update_freq(struct waltgov_callback *cb, u64 time,
 					     wg_policy->policy->cpuinfo.min_freq),
 				wg_policy->max,
 				haydn_pct_to_tl(wg_policy->tunables->haydn_tload_min),
-				haydn_pct_to_tl(wg_policy->tunables->haydn_tload_max));
+				haydn_pct_to_tl(wg_policy->tunables->haydn_tload_max),
+				HAYDN_TL_DEFAULT);
 
 	trace_waltgov_util_update(wg_cpu->cpu, wg_cpu->util, wg_policy->avg_cap,
 				wg_cpu->max, wg_cpu->walt_load.nl,

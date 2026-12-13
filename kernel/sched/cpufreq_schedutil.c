@@ -9,6 +9,7 @@
 #include <trace/hooks/sched.h>
 
 #include "haydn_adaptive.h"
+#include "haydn_model.h"
 #include <linux/input.h>
 #ifdef CONFIG_HAYDN_CPUFREQ_TRACE
 #include <linux/power_supply.h>
@@ -59,6 +60,7 @@ struct sugov_policy {
 	struct haydn_ad		haydn;
 	u64			haydn_now;
 	bool			haydn_boosted;
+	u8			haydn_cl;	/* enum haydn_cluster */
 };
 
 struct sugov_cpu {
@@ -262,30 +264,51 @@ static void haydn_sugov_note(struct sugov_policy *sg_policy,
 	sg_policy->haydn_boosted |= boosted;
 }
 
+static struct haydn_view haydn_view;
+
 static unsigned long haydn_sugov_freq(struct sugov_policy *sg_policy,
 				      unsigned long util, unsigned long max)
 {
 	struct cpufreq_policy *policy = sg_policy->policy;
 	struct sugov_tunables *t = sg_policy->tunables;
+	struct haydn_ad *ad = &sg_policy->haydn;
 	unsigned int fmax = policy->cpuinfo.max_freq;
 	unsigned long cap_cur = mult_frac(max, policy->cur, fmax);
+	u64 ws = sg_policy->haydn_now >> HAYDN_SUGOV_WIN_SHIFT;
+	u64 since_input = sched_clock() - READ_ONCE(haydn_last_input);
+	unsigned int tl_min = t->haydn_tload_min, tl_max = t->haydn_tload_max;
+	unsigned int tl_def = 80, hold_us = t->haydn_knee_hold_us;
 	unsigned long freq;
 	bool urgent;
 
-	haydn_ad_window(&sg_policy->haydn,
-			sg_policy->haydn_now >> HAYDN_SUGOV_WIN_SHIFT, cap_cur,
-			mult_frac(max, policy->cpuinfo.min_freq, fmax), max,
-			haydn_pct_to_tl(t->haydn_tload_min),
-			haydn_pct_to_tl(t->haydn_tload_max));
+	if (t->haydn_mode == 2) {
+		/* v1 model: context from all clusters, per-context targets */
+		const struct haydn_ctx_param *p;
 
-	urgent = sg_policy->haydn_boosted ||
-		 sched_clock() - READ_ONCE(haydn_last_input) < HAYDN_INPUT_NS ||
+		if (ws != ad->last_ws && ad->raw_max)
+			haydn_view_update(&haydn_view, sg_policy->haydn_cl,
+				min(ad->raw_util * 1024 / ad->raw_max, 1024UL),
+				sg_policy->haydn_boosted);
+		ad->ctx = haydn_classify(&haydn_view,
+					 since_input < HAYDN_TOUCH_NS);
+		p = &haydn_model[ad->ctx][sg_policy->haydn_cl];
+		tl_min = p->tl_min;
+		tl_max = p->tl_max;
+		tl_def = p->tl_def;
+		hold_us = p->hold_ms * USEC_PER_MSEC;
+	}
+
+	haydn_ad_window(ad, ws, cap_cur,
+			mult_frac(max, policy->cpuinfo.min_freq, fmax), max,
+			haydn_pct_to_tl(tl_min), haydn_pct_to_tl(tl_max),
+			haydn_pct_to_tl(tl_def));
+
+	urgent = sg_policy->haydn_boosted || since_input < HAYDN_INPUT_NS ||
 		 (policy->cur >= t->haydn_knee_freq &&
 		  util * 100 >= cap_cur * 95);
 
-	freq = haydn_ad_map(&sg_policy->haydn, util, max, fmax,
-			    t->haydn_knee_freq,
-			    (u64)t->haydn_knee_hold_us * NSEC_PER_USEC,
+	freq = haydn_ad_map(ad, util, max, fmax, t->haydn_knee_freq,
+			    (u64)hold_us * NSEC_PER_USEC,
 			    urgent, sg_policy->haydn_now);
 
 #ifdef CONFIG_HAYDN_CPUFREQ_TRACE
@@ -879,7 +902,7 @@ static ssize_t name##_store(struct gov_attr_set *attr_set,		\
 }									\
 static struct governor_attr name = __ATTR_RW(name)
 
-haydn_sugov_attr(haydn_mode, 0, 1, true);
+haydn_sugov_attr(haydn_mode, 0, 2, true);
 haydn_sugov_attr(haydn_knee_freq, 0, 10000000, false);
 haydn_sugov_attr(haydn_knee_hold_us, 0, 1000000, false);
 haydn_sugov_attr(haydn_tload_min, 50, 95, true);
@@ -916,7 +939,9 @@ static void haydn_sugov_tunables_init(struct cpufreq_policy *policy,
 	unsigned int fmax = policy->cpuinfo.max_freq;
 	unsigned int knee = 0;
 
-	tunables->haydn_mode = IS_ENABLED(CONFIG_CPU_FREQ_GOV_SCHEDUTIL_HAYDN);
+	/* 2 = v1 model (haydn_model.h), 1 = adaptive only, 0 = stock */
+	tunables->haydn_mode = IS_ENABLED(CONFIG_CPU_FREQ_GOV_SCHEDUTIL_HAYDN) ?
+			       2 : 0;
 	tunables->haydn_tload_min = 65;
 	tunables->haydn_tload_max = 90;
 
@@ -1172,7 +1197,8 @@ static void sugov_exit(struct cpufreq_policy *policy)
  * hzt <ms> [i=<uA> t=<little>,<big>,<prime>,<gpu>,<skin> (deg C)]
  * then per policy:
  *   <cpu>:<dec>,<avg util>,<max util>,<boosted>,<sat>,<over>,<hold>,
- *         <avg requested MHz>,<tload %>,<time-weighted running MHz>
+ *         <avg requested MHz>,<tload %>,<time-weighted running MHz>,
+ *         <context: 0 light, 1 steady, 2 interactive, 3 heavy>
  * util in 1/1024 of the cluster capacity; dec/boosted are decisions,
  * sat/over are ~8 ms windows, hold are knee holds, all in the interval.
  */
@@ -1247,7 +1273,7 @@ static void haydn_trace_fn(struct work_struct *work)
 		dec = READ_ONCE(ad->n_dec) - p->n_dec;
 		n = dec ? dec : 1;
 		len += scnprintf(line + len, sizeof(line) - len,
-			" %d:%llu,%llu,%u,%llu,%llu,%llu,%llu,%llu,%u,%llu", cpu, dec,
+			" %d:%llu,%llu,%u,%llu,%llu,%llu,%llu,%llu,%u,%llu,%u", cpu, dec,
 			div64_u64(READ_ONCE(ad->util_sum) - p->util_sum, n),
 			READ_ONCE(ad->util_max),
 			READ_ONCE(ad->n_boost) - p->n_boost,
@@ -1258,7 +1284,8 @@ static void haydn_trace_fn(struct work_struct *work)
 			DIV_ROUND_CLOSEST(READ_ONCE(ad->tload) * 100,
 					  HAYDN_TL_SCALE),
 			div64_u64(READ_ONCE(ad->cur_wsum) - p->cur_wsum,
-				  max_t(u64, READ_ONCE(ad->cur_wtime) - p->cur_wtime, 1)));
+				  max_t(u64, READ_ONCE(ad->cur_wtime) - p->cur_wtime, 1)),
+			READ_ONCE(ad->ctx));
 		WRITE_ONCE(ad->util_max, 0);
 		p->n_dec = ad->n_dec;
 		p->n_boost = ad->n_boost;
@@ -1308,6 +1335,10 @@ static int sugov_start(struct cpufreq_policy *policy)
 	sg_policy->limits_changed		= false;
 	sg_policy->cached_raw_freq		= 0;
 	haydn_ad_reset(&sg_policy->haydn);
+	sg_policy->haydn_cl =
+		cpumask_test_cpu(0, policy->related_cpus) ? HAYDN_LITTLE :
+		arch_scale_cpu_capacity(policy->cpu) >= SCHED_CAPACITY_SCALE ?
+		HAYDN_PRIME : HAYDN_BIG;
 	haydn_trace_attach(sg_policy, true);
 
 	sg_policy->need_freq_update = cpufreq_driver_test_flags(CPUFREQ_NEED_UPDATE_LIMITS);

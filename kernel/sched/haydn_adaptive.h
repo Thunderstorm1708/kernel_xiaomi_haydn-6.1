@@ -53,6 +53,7 @@ struct haydn_ad {
 	unsigned long	raw_max;	/* before walt boosts, and its cap */
 	unsigned int	tload;		/* current target load, /1024 */
 	bool		sat;		/* last window was saturated */
+	u8		ctx;		/* haydn_mode=2: context of the last window */
 	/* statistics (haydn_stats), cumulative */
 	u64		n_windows;
 	u64		n_sat;
@@ -89,7 +90,8 @@ static inline void haydn_ad_reset(struct haydn_ad *ad)
 static inline void haydn_ad_window(struct haydn_ad *ad, u64 ws,
 				   unsigned long avg_cap,
 				   unsigned long cap_min, unsigned long cap_max,
-				   unsigned int tl_min, unsigned int tl_max)
+				   unsigned int tl_min, unsigned int tl_max,
+				   unsigned int tl_def)
 {
 	unsigned long util;
 
@@ -115,12 +117,10 @@ static inline void haydn_ad_window(struct haydn_ad *ad, u64 ws,
 	} else if (util * 2 < avg_cap && avg_cap > cap_min + (cap_min >> 3)) {
 		ad->n_over++;
 		ad->tload = min(ad->tload + HAYDN_TL_OVER_STEP, tl_max);
-	} else if (ad->tload < HAYDN_TL_DEFAULT) {
-		ad->tload = min(ad->tload + HAYDN_TL_DRIFT_STEP,
-				(unsigned int)HAYDN_TL_DEFAULT);
-	} else if (ad->tload > HAYDN_TL_DEFAULT) {
-		ad->tload = max(ad->tload - HAYDN_TL_DRIFT_STEP,
-				(unsigned int)HAYDN_TL_DEFAULT);
+	} else if (ad->tload < tl_def) {
+		ad->tload = min(ad->tload + HAYDN_TL_DRIFT_STEP, tl_def);
+	} else if (ad->tload > tl_def) {
+		ad->tload = max(ad->tload - HAYDN_TL_DRIFT_STEP, tl_def);
 	}
 	ad->tload = clamp(ad->tload, tl_min, tl_max);
 }
