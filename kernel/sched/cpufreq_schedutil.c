@@ -1218,7 +1218,8 @@ static DEFINE_MUTEX(haydn_trace_lock);	/* policies come and go */
 
 /* little, big, prime, GPU, skin (quiet_therm) */
 static const char * const haydn_trace_tz_names[] = {
-	"cpu-0-0-usr", "cpu-1-0-usr", "cpu-1-6-usr", "gpuss-0-usr", "quiet_therm",
+	/* haydn names its tsens zones *-step (lahaina-thermal-overlay) */
+	"cpu-0-0-step", "cpu-1-0-step", "cpu-1-6-step", "gpuss-0-step", "quiet_therm",
 };
 static struct thermal_zone_device *haydn_trace_tz[ARRAY_SIZE(haydn_trace_tz_names)];
 
@@ -1287,7 +1288,7 @@ static void haydn_trace_fn(struct work_struct *work)
 		dec = READ_ONCE(ad->n_dec) - p->n_dec;
 		n = dec ? dec : 1;
 		len += scnprintf(line + len, sizeof(line) - len,
-			" %d:%llu,%llu,%u,%llu,%llu,%llu,%llu,%llu,%u,%llu,%u", cpu, dec,
+			" %d:%llu,%llu,%u,%llu,%llu,%llu,%llu,%llu,%u,%llu,%u,%u", cpu, dec,
 			div64_u64(READ_ONCE(ad->util_sum) - p->util_sum, n),
 			READ_ONCE(ad->util_max),
 			READ_ONCE(ad->n_boost) - p->n_boost,
@@ -1299,7 +1300,9 @@ static void haydn_trace_fn(struct work_struct *work)
 					  HAYDN_TL_SCALE),
 			div64_u64(READ_ONCE(ad->cur_wsum) - p->cur_wsum,
 				  max_t(u64, READ_ONCE(ad->cur_wtime) - p->cur_wtime, 1)),
-			READ_ONCE(ad->ctx));
+			READ_ONCE(ad->ctx),
+			/* max allowed (mi_thermald / ROM caps), MHz */
+			READ_ONCE(sg->policy->max) / 1000);
 		WRITE_ONCE(ad->util_max, 0);
 		p->n_dec = ad->n_dec;
 		p->n_boost = ad->n_boost;
